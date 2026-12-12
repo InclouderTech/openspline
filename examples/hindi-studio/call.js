@@ -45,7 +45,7 @@ export class LiveCall {
     const mic=$('callInput').value==='mic', video=$('callMode').value==='avatar';
     label('callHint',(mic?'Speak naturally in Hindi. You can interrupt at any time. Headphones help avoid echo. ':
       'Type a question and hear the answer in Hindi. ')+(video?
-      'The local GPU needs time to warm up and sync each reply.':'Voice starts as audio arrives. Target under 2 seconds.'));
+      'Your laptop animates the face. No AWS Pro GPU is needed. Wait for Listening before speaking.':'Voice starts as audio arrives. Target under 2 seconds.'));
     label('privacy',aws?(mic?'Amazon Transcribe receives your microphone audio. ':'')+
       'AWS Nova and Polly generate the spoken answer. AWS charges apply.':(mic?'Cartesia receives your microphone audio. ':'')+
       'AWS Bedrock processes the conversation. '+(preview?'Edge Swara speaks the reply.':'Cartesia speaks the reply.')+

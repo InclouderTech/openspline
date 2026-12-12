@@ -20,6 +20,8 @@ python3.11 -m venv .venv
 
 ## Live call
 
+Open a microphone call with [Asha](http://127.0.0.1:7861/?call=asha) or [Maya](http://127.0.0.1:7861/?call=maya). These links select the live avatar and your configured Cartesia voice, or AWS speech if you have no Cartesia key. Maya requires the optional second portrait. For the quickest response, use [voice only with AWS Kajal](http://127.0.0.1:7861/?call=asha&mode=voice). The microphone stays off until you click **Start call**.
+
 Choose **Microphone** and **Voice · fastest**, click **Start call**, then grant microphone access. Speak Hindi when you see **Listening**. Use headphones, especially if talking over the assistant. Interrupt a reply by speaking again or pressing **Interrupt**. **Mute mic** disables the microphone track and sends silence. **End call** releases the microphone and clears server-side conversation memory. The transcript remains visible until the next call, portrait change or sign-out. Idle calls close after three minutes.
 
 | Voice | Recognition | Spoken replies |

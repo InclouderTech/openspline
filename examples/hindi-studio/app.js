@@ -5,6 +5,9 @@ let state = {}, face = 'asha', rendering = false, videoURL, audioURL, polling = 
 let live = true;
 const names = {asha:'Asha', maya:'Maya'};
 const namesHi = {asha:'आशा', maya:'माया'};
+const params = new URLSearchParams(location.search);
+const requestedFace = ['asha','maya'].includes(params.get('call')) ? params.get('call') : null;
+const quickVoice = params.get('mode') === 'voice';
 const stages = {
   off:'GPU offline', launching:'Starting GPU…', booting:'Booting AWS…',
   installing:'Installing OpenSpline…', downloading:'Loading Pro weights…',
@@ -82,6 +85,19 @@ async function refresh(){
     }
     $('greeting').textContent=state.setup?'Set up your studio':'Welcome back';
     $('intro').textContent=state.setup?'Create the owner account for this computer.':'Sign in to start a live Hindi conversation.';
+    if(requestedFace && !state.setup){
+      $('intro').textContent='Sign in to talk to '+names[requestedFace]+' in Hindi. Your microphone stays off until you start the call.';
+      if(requestedFace==='maya'){
+        const preview=document.querySelector('#auth .scene img');
+        preview.onload=()=>{
+          preview.alt='Maya, a fictional Indian avatar';
+          document.querySelector('#auth .caption b').textContent='नमस्ते, मैं माया हूँ।';
+          document.querySelector('#auth .caption span').textContent='Maya   /   Hindi · India';
+        };
+        preview.onerror=()=>{preview.onload=preview.onerror=null;preview.src='/assets/asha.png';};
+        preview.src='/assets/maya.png';
+      }
+    }
     $('submitLogin').textContent=state.setup?'Create account →':'Sign in →';
     $('password').autocomplete=state.setup?'new-password':'current-password';
     return;
@@ -91,6 +107,14 @@ async function refresh(){
     $('callInput').value=$('provider').value==='preview'?'keyboard':'mic';
     hints();count();show('maya',state.faces.includes('maya'));
     if(state.faces.includes('maya'))$('maya').querySelector('img').src='/assets/maya.png';
+    if(requestedFace){
+      $('provider').value=quickVoice||!(state.saved||state.configured)?'aws':'cartesia';
+      $('callInput').value='mic';
+      $('callMode').value=quickVoice?'voice':'avatar';
+      toggleMode(true);
+      if(state.faces.includes(requestedFace))selectFace(requestedFace);
+      else $('studioError').textContent='This portrait is unavailable. Select another avatar.';
+    }
   }
   draw();
 }
