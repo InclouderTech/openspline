@@ -43,7 +43,8 @@ class ProLive:
         engine = self.engine
         size = job.get("size", 512)
         block = job.get("block", 16)
-        if size not in (320, 352, 384, 416, 448, 512) or block not in (16, 20, 28):
+        allowed = (8, 12, 16, 20, 28) if job.get("local") else (16, 20, 28)
+        if size not in (320, 352, 384, 416, 448, 512) or block not in allowed:
             raise ValueError("Unsupported live profile")
         frames = engine.motion + block
         params = engine.inf.infer_params
@@ -63,7 +64,8 @@ class ProLive:
         if len(batch) != block:
             raise ValueError("Unexpected live frame count")
         # Leave time for compression, transfer and browser playback between blocks.
-        target = min(job.get("max_fps", 16), block / (duration * 1.06 + 0.55))
+        overhead = 0.055 if job.get("local") else 0.55
+        target = min(job.get("max_fps", 16), block / (duration * 1.06 + overhead))
         self.fps = max((n for n in (25, 24, 22, 20, 18, 16, 15, 14, 12, 10, 9, 8, 7, 6, 5)
                         if n <= target), default=4)
         params["tgt_fps"] = self.fps

@@ -1,8 +1,29 @@
 # Hindi Studio
 
-Talk to Asha in Hindi or export a talking portrait. The studio and account database run on your computer. Live calls use cloud speech and language services. For live video, choose a local Lite worker or a Pro GPU in AWS Mumbai.
+Talk to Asha or Maya in Hindi. For live audio and video, use the temporary AWS WebRTC room below. The separate desktop studio includes local login, encrypted key storage and video export.
 
 <img src="asha.png" width="260" alt="Asha, the fictional Hindi Studio avatar">
+
+## AWS WebRTC room
+
+For a single temporary cloud call use `deploy_rtc.py`. The browser connects directly to one EC2 instance running Pipecat, speech clients and the OpenSpline engine. Microphone, return audio, video and interruption events use WebRTC. A private S3 bucket serves the signed HTTPS invitation and exchanges the offer and answer when joining. No turn audio or generated frames pass through the bucket. After setup, the laptop running the deployment script is outside the conversation path.
+
+Use the Linux environment and AWS configuration below. The caller also needs permission to create a dedicated temporary security group, authorize UDP port 41533 and delete the group. An IAM user with permission for STS GetFederationToken issues a short-lived session limited to Transcribe streaming, Polly synthesis and voice listing, and Bedrock inference and token counting. The worker does not receive the caller's AWS keys or desktop account database. Use the AWS voice or enter a Cartesia key for one call. Keep the private invitation file to yourself. Anyone with that link can join until the session ends.
+
+```sh
+python deploy_rtc.py start --invite "$HOME/Private-Hindi-Call.html"
+python deploy_rtc.py watch
+```
+
+Open the invitation file after the watcher reports ready. Reopen the file to reconnect. The invitation is a temporary access credential. Do not commit, paste or publish it. The browser needs outbound UDP and microphone permission. There is no TURN relay. The VM shuts down after eight minutes between calls or approximately 30 minutes from startup. The watcher removes the bucket and the dedicated security group. To finish early, run `python deploy_rtc.py stop` and delete your invitation file.
+
+Run `python check_rtc.py` for offline tests of speech resumption, synchronized playout and interrupted GPU requests. For a paid end-to-end test of an idle room, run `python probe_rtc.py --face asha --model fast` with the same environment as the launcher. Add `--provider turbo` to use GPU recognition. It sends synthesized questions over a WebRTC microphone track, overlaps the second prompt with the first reply, and measures decoded audio and video at the client. This tests network delivery. It excludes physical microphone and speaker buffering. A received video frame count does not measure lip-sync accuracy. Use the browser to verify appearance and sync.
+
+**GPU speech · Kajal** runs Whisper large-v3-turbo on the EC2 GPU and sends the transcript to Bedrock for a reply. It starts decoding on short pauses and discards speculative answers when speech resumes. It limits each input to roughly 23 seconds. The model downloads from a pinned Hugging Face revision at startup. **AWS · Kajal** uses Amazon Transcribe in a separate process and supports incremental transcripts. Both use Amazon Polly for the voice. Cartesia uses its own recognition and speech services. If GPU speech has not finished loading, select AWS · Kajal.
+
+Choose **Live · Lite 512** for speed or **Pro · 512** for more detail. Both use 512-pixel output. Live tries 8, 12 or 16 frames at a time to sustain 25 fps. The displayed rate is the playback rate selected after GPU warmup. Microphone input continues during playback. Speaking above the activity threshold clears queued playout. An early Hindi phrase boundary can occasionally cut a question short. A changed final transcript cancels the tentative reply. The browser's latency estimate measures from the last detected voice activity to the first audible response. Model time, recognition and network jitter vary. A sub-second response is a target.
+
+The default region is Mumbai. The deployment tries g7e.2xlarge, g7.2xlarge, g6e.2xlarge and g6e.xlarge in that order. Use `RTC_REGION=us-east-1` with a matching AMI and subnets for a separate p5.4xlarge trial in Northern Virginia. Keep the same region throughout start, watch and stop. Review regional prices and quotas before launching.
 
 ## Run locally
 

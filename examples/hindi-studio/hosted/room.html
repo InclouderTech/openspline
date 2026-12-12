@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>OpenSpline · Live Hindi call</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6ef;color:#183732;font:16px/1.45 system-ui,sans-serif}header,main,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,main{width:min(94%,1100px);margin:auto}header{padding:24px 0 42px}header strong{font-size:21px;letter-spacing:-1px}
+header strong:before{content:'∿';display:inline-block;background:#08685b;color:white;text-align:center;width:34px;line-height:34px;border-radius:10px;margin-right:10px}
+main{gap:5%;align-items:flex-start}aside{width:min(49%,512px)}section{width:46%}
+.scene{position:relative;overflow:hidden;border-radius:26px;aspect-ratio:1;background:#e2dcc9}
+img,video{display:block;width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+#state{background:#132f2bcc;border-radius:30px;color:white;padding:8px 15px;position:absolute;bottom:14px;left:14px;font-size:14px}
+h1{font:42px/1.1 Georgia,serif;letter-spacing:-1.2px;margin:8px 0 24px}
+small,.fine{font-size:13px;color:#537168}small{display:block}label{font-size:13px;font-weight:650;flex:1;min-width:0}
+input,select,button{font:inherit;border-radius:13px;padding:12px;min-width:0;color:inherit}
+input,select{width:100%;margin:6px 0 12px;background:white;border:1px solid #d9dfd8;font-size:15px;font-weight:450}
+button{cursor:pointer;border:0;background:#dfede7;font-weight:650;white-space:nowrap}
+button:disabled{opacity:.55;cursor:wait}button.primary{background:#006c5e;color:white}#start{width:100%;padding:16px}
+#end{background:#a83829;color:white}#buttons button{flex:1}#transcript{border:1px solid #d9dfd8;border-radius:18px;height:210px;background:white;overflow:auto;padding:14px;margin:10px 0}
+#transcript div{border-radius:12px;padding:9px 13px;background:#e8f4ef;margin:6px 0;max-width:90%;width:fit-content;overflow-wrap:anywhere}
+#transcript .user{margin-left:auto;background:#f1eee4}#send input{margin:0}#buttons{margin:10px 0}
+#msg{min-height:24px;color:#982e20}#profile{margin:14px 0;text-align:center}
+#latency{font-variant-numeric:tabular-nums;font-size:14px;color:#08685b}#key{font-size:16px}
+[hidden]{display:none!important}
+@media(max-width:780px){
+ header{padding:12px 0 16px}header strong{font-size:17px}header small{text-align:right;max-width:45%}
+ main{display:block;width:min(93%,510px)}aside,section{width:100%}.scene{max-width:min(100%,42vh);margin:auto}
+ h1{font-size:29px;margin:10px 0}#profile{margin:6px 0}#transcript{height:118px}button{font-size:14px;padding:11px 7px}
+}
+</style>
+</head>
+<body>
+<header><strong>OpenSpline</strong><small>AWS Mumbai · Private Hindi call</small></header>
+<main>
+<aside>
+ <div class="scene"><img id="portrait" alt="Avatar portrait"><video hidden id="video" autoplay playsinline></video><div id="state" role="status">Ready to connect</div></div>
+ <div class="fine" id="profile">Pipecat · WebRTC · 512 × 512</div>
+</aside>
+<section>
+ <small>हिंदी में बात करें</small>
+ <h1 id="heading">Talk to Asha</h1>
+ <div id="setup">
+  <div class="row">
+   <label>Avatar<select id="face"><option value="asha">Asha</option><option id="maya" value="maya">Maya</option></select></label>
+   <label>Renderer<select id="model"><option value="fast">Live · Lite 512</option><option value="pro">Pro · 512</option></select></label>
+  </div>
+  <div class="row">
+   <label>Input<select id="input"><option value="mic">Microphone</option><option value="text">Keyboard</option></select></label>
+   <label>Hindi voice<select id="provider"><option value="turbo">GPU speech · Kajal</option><option value="aws">AWS · Kajal</option><option value="cartesia">Cartesia</option></select></label>
+  </div>
+  <label hidden id="keyLabel">Cartesia key for this call<input type="password" autocomplete="off" id="key" maxlength="512"></label>
+  <p class="fine">Choose Live for faster replies or Pro for more detail. You can speak while the avatar talks. Headphones help prevent echo.</p>
+  <button class="primary" id="start">Start live call →</button>
+ </div>
+ <div hidden id="active">
+  <div class="row"><b>Conversation</b><span id="latency"></span></div>
+  <div role="log" lang="hi" id="transcript"></div>
+  <form class="row" id="send"><input id="line" placeholder="Type a question" maxlength="360" aria-label="Question"><button class="primary" id="submit">Send</button></form>
+  <div class="row" id="buttons"><button id="mute">Mute mic</button><button id="cut">Interrupt</button><button id="end">End call</button></div>
+  <button hidden id="unblock">Enable audio</button>
+ </div>
+ <div id="msg" role="alert"></div>
+ <small id="privacy">Speech is processed by your chosen provider. AWS Bedrock receives the text. Keep this private invitation on your device.</small>
+ <p class="fine" id="expiry"></p>
+</section>
+</main>
+<script>
+'use strict';
+const cfg=__ROOM_CONFIG__;
+// Keep the private request signature out of the visible address and browser history.
+if(location.search)history.replaceState(null,'',location.pathname);
+const $=id=>document.getElementById(id),show=(id,on)=>$(id).hidden=!on,text=(id,s)=>$(id).textContent=s;
+const state=s=>text('state',s);
+if(!cfg.maya)$('maya').remove();
+$('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];};
+$('face').onchange();
+$('provider').onchange=()=>show('keyLabel',$('provider').value==='cartesia');
+let current=null;
+function closeCall(c,why=''){
+ if(current!==c)return;
+ current=null;clearTimeout(c.timer);clearInterval(c.meter);
+ try{if(c.dc?.readyState==='open')c.dc.send(JSON.stringify({type:'end'}));}catch{}
+ c.pc?.close();c.mic?.getTracks().forEach(t=>t.stop());c.audio?.close();
+ $('video').srcObject=null;$('key').value='';$('line').value='';
+ show('portrait',true);show('video',false);show('active',false);show('setup',true);
+ state('Call ended');text('msg',why);text('profile','Pipecat · WebRTC · 512 × 512');
+}
+function say(c,role,value){
+ const log=$('transcript');
+ const node=document.createElement('div');node.className=role;node.textContent=value;log.append(node);
+ while(log.children.length>20)log.firstChild.remove();log.scrollTop=log.scrollHeight;return node;
+}
+function event(c,m){
+ const listening=()=>state(c.mic?(c.muted?'Mic muted':'Listening…'):'Ready for a question');
+ switch(m.type){
+ case 'loading':state(m.text);break;
+ case 'profile':text('profile',m.gpu+' · 512 × 512 · '+m.fps+' generated fps');break;
+ case 'ready':
+    clearTimeout(c.timer);c.ready=true;listening();['submit','cut','mute'].forEach(k=>$(k).disabled=false);break;
+ case 'interrupt':
+    c.waiting=false;c.answer=c.partial=null;if(c.ready)listening();break;
+ case 'partial':
+    if(!c.partial)c.partial=say(c,'user',m.text);else c.partial.textContent=m.text;break;
+ case 'question':
+    c.origin=m.typed?c.typed:c.voice;c.waiting=true;state('Thinking…');
+    if(c.partial)c.partial.textContent=m.text;else say(c,'user',m.text);
+    c.answer=c.partial=null;text('latency','');break;
+ case 'answer':if(c.answer)c.answer.textContent=m.text;else c.answer=say(c,'bot',m.text);break;
+ case 'playout':state('Speaking…');break;
+ case 'turn_error':text('msg',m.text);listening();break;
+ case 'error':closeCall(c,m.text);break;
+ }
+}
+function monitor(c,stream){
+ const analyser=c.audio.createAnalyser();analyser.fftSize=1024;
+ c.audio.createMediaStreamSource(stream).connect(analyser);
+ const buf=new Float32Array(1024);
+ let local;
+ if(c.mic){local=c.audio.createAnalyser();local.fftSize=1024;c.audio.createMediaStreamSource(c.mic).connect(local);}
+ function loud(a){a.getFloatTimeDomainData(buf);let n=0;for(const s of buf)n+=s*s;return n/buf.length>.00019;}
+ c.meter=setInterval(()=>{
+   if(!c.ready)return;
+   const now=performance.now();
+   if(local&&!c.muted&&loud(local))c.voice=now;
+   if(loud(analyser)){
+     c.last=now;
+     if(c.waiting){
+       c.waiting=false;
+       if(c.origin)text('latency','~'+((now-c.origin)/1000).toFixed(2)+' s to audio');
+     }
+   }else if(c.last&&now-c.last>400&&!c.waiting){
+     c.last=0;state(c.mic?(c.muted?'Mic muted':'Listening…'):'Ready for a question');
+   }
+ },20);
+}
+async function start(){
+ if(current)return;
+ const mic=$('input').value==='mic',provider=$('provider').value;
+ if(provider==='cartesia'&&!$('key').value.trim()){text('msg','Enter your Cartesia key first.');return;}
+ const c=current={};text('msg','');text('latency','');$('transcript').replaceChildren();
+ ['submit','cut','mute'].forEach(k=>$(k).disabled=true);
+ show('setup',false);show('active',true);show('mute',mic);text('mute','Mute mic');show('unblock',false);
+ state(mic?'Waiting for microphone…':'Connecting…');
+ try{
+   c.audio=new AudioContext({latencyHint:'interactive'});await c.audio.resume();
+   if(mic)c.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,autoGainControl:true,noiseSuppression:true,channelCount:1}});
+   if(current!==c){c.mic?.getTracks().forEach(t=>t.stop());return;}
+   state('Connecting to Mumbai…');
+   const pc=c.pc=new RTCPeerConnection({iceServers:[],bundlePolicy:'max-bundle'});
+   if(c.mic)pc.addTrack(c.mic.getAudioTracks()[0],c.mic);else pc.addTransceiver('audio',{direction:'recvonly'});
+   pc.addTransceiver('video',{direction:'recvonly'});
+   const stream=new MediaStream(),video=$('video');
+   video.srcObject=stream;
+   pc.ontrack=({track})=>{
+     if(current!==c)return;
+     stream.addTrack(track);
+     if(track.kind==='audio')monitor(c,stream);
+     if(track.kind==='video'){
+       const reveal=()=>{if(current===c){show('video',true);show('portrait',false);}};
+       track.onunmute=reveal;
+       video.onloadeddata=reveal;
+     }
+     video.play().catch(()=>{if(current===c)show('unblock',true);});
+   };
+   pc.onconnectionstatechange=()=>{if(['closed','failed'].includes(pc.connectionState))closeCall(c,'Media connection ended. Check your network and reconnect.');};
+   const dc=c.dc=pc.createDataChannel('studio');
+   dc.onopen=()=>{
+      state('Warming up the avatar…');
+      dc.send(JSON.stringify({type:'start',mic,provider,key:provider==='cartesia'?$('key').value.trim():''}));
+      $('key').value='';
+   };
+   dc.onmessage=e=>{if(current===c)event(c,JSON.parse(e.data));};
+   dc.onclose=()=>closeCall(c,'The private session has closed.');
+   c.timer=setTimeout(()=>closeCall(c,'Could not establish WebRTC. Check UDP access or try a different network.'),65000);
+   await pc.setLocalDescription(await pc.createOffer());
+   const id=crypto.randomUUID().replaceAll('-','');
+   const r=await fetch(cfg.offer,{method:'PUT',body:JSON.stringify({id,auth:cfg.auth,sdp:pc.localDescription.sdp,face:$('face').value,model:$('model').value}),referrerPolicy:'no-referrer'});
+   if(!r.ok)throw Error('invitation');
+   for(let i=0;i<70&&current===c;i++){
+     const response=await fetch(cfg.answer,{cache:'no-store',referrerPolicy:'no-referrer'});
+     if(response.ok){
+       const data=await response.json();
+       if(data.id===id){await pc.setRemoteDescription({type:'answer',sdp:data.sdp});return;}
+     }
+     await new Promise(resolve=>setTimeout(resolve,330));
+   }
+   closeCall(c,'The GPU is busy or offline. End other calls before reconnecting.');
+ }catch(e){closeCall(c,e.name==='NotAllowedError'?'Allow microphone access or choose Keyboard.':'Connection failed. Check the invitation and retry.');}
+}
+$('unblock').onclick=async()=>{await $('video').play();show('unblock',false);};
+$('start').onclick=start;
+$('send').onsubmit=e=>{e.preventDefault();const s=$('line').value.trim();if(current?.ready&&s){current.typed=performance.now();current.dc.send(JSON.stringify({type:'text',text:s}));$('line').value='';}};
+$('cut').onclick=()=>current?.dc.send('{"type":"interrupt"}');
+$('mute').onclick=()=>{const c=current;if(!c?.mic)return;c.muted=!c.muted;c.mic.getAudioTracks()[0].enabled=!c.muted;text('mute',c.muted?'Unmute':'Mute mic');state(c.muted?'Mic muted':'Listening…');};
+$('end').onclick=()=>{if(current)closeCall(current);};
+addEventListener('pagehide',()=>{if(current)closeCall(current);});
+function tick(){
+ const seconds=Math.floor(cfg.expires-Date.now()/1000);
+ $('start').disabled=seconds<1;
+ text('expiry',seconds>0?'Session limit · '+Math.ceil(seconds/60)+' min remaining. The GPU shuts down after 8 minutes without a call.':'This invitation has expired.');
+ if(seconds<1&&current)closeCall(current,'This invitation has expired.');
+}
+tick();setInterval(tick,1000);
+</script>
+</body>
+</html>

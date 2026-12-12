@@ -322,11 +322,12 @@ class Conversation:
         self.abort_reply()
         self.pending = []
         await self.send("interrupt")
-        if self.generating:
+        generating = self.generating
+        if generating:
             self.generating = False
             await self.pipeline.queue_frame(InterruptionFrame())
-            if self.avatar:
-                await self.avatar.interrupt()
+        if self.avatar and (getattr(self.socket, "duplex", False) or generating):
+            await self.avatar.interrupt()
 
     async def fail_turn(self, seq, detail):
         if self.seq == seq:

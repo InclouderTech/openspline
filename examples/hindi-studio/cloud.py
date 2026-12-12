@@ -59,7 +59,7 @@ def session():
                          region_name=REGION)
 
 
-def package(endpoints):
+def package(endpoints, extras=None):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as tar:
         def add(name, data):
@@ -68,6 +68,8 @@ def package(endpoints):
             tar.addfile(info, io.BytesIO(data))
 
         add("endpoints.json", json.dumps(endpoints).encode())
+        for name, data in (extras or {}).items():
+            add(name, data)
         for path in (HERE / "gpu").glob("*"):
             if path.name in ("render.py", "install.sh", "worker.py", "pro_live.py"):
                 add("gpu/" + path.name, path.read_bytes().replace(b"\r\n", b"\n"))
@@ -81,6 +83,9 @@ def package(endpoints):
 
 
 class Cloud:
+    bootstrap = BOOT
+    live_type = LIVE_TYPE
+
     def __init__(self, home):
         self.state = home / "worker.json"
         self.lock = Lock()
@@ -125,20 +130,29 @@ class Cloud:
                 self._stop()
                 raise
 
-    def launch(self, live=False):
-        subnet_ids = os.environ["STUDIO_SUBNETS"].split(",")
+    def group(self):
         group = os.environ["STUDIO_SG"]
-        ami = os.environ["STUDIO_AMI"]
         sg = self.ec2.describe_security_groups(GroupIds=[group])["SecurityGroups"][0]
         if sg["IpPermissions"]:
             raise ValueError("Worker needs a security group with no inbound rules")
+        return group
+
+    def payload(self, sign):
+        return package(dict(request=sign("request", "get_object"),
+                            status=sign("status"), movie=sign("movie")))
+
+    def launch(self, live=False):
+        subnet_ids = os.environ["STUDIO_SUBNETS"].split(",")
+        group = self.group()
+        ami = os.environ["STUDIO_AMI"]
         image = self.ec2.describe_images(Owners=["amazon"], ImageIds=[ami])["Images"][0]
         if not image["Name"].startswith("Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)"):
             raise ValueError("Use an Amazon Deep Learning Base GPU AMI")
         name = PREFIX + uuid.uuid4().hex[:24]
-        instance_type = LIVE_TYPE if live else TYPE
+        instance_type = self.live_type if live else TYPE
         info = dict(bucket=name, start=time.time(), instance=None, live=live, instance_type=instance_type)
-        self.s3.create_bucket(Bucket=name, CreateBucketConfiguration={"LocationConstraint": REGION})
+        region_opts = {} if REGION == "us-east-1" else {"CreateBucketConfiguration":{"LocationConstraint":REGION}}
+        self.s3.create_bucket(Bucket=name, **region_opts)
         self.save(info)
         self.s3.put_public_access_block(Bucket=name, PublicAccessBlockConfiguration=dict(
             BlockPublicAcls=True, IgnorePublicAcls=True, BlockPublicPolicy=True,
@@ -151,10 +165,9 @@ class Cloud:
             return self.s3.generate_presigned_url(action, Params=dict(Bucket=name, Key=key),
                                                   ExpiresIn=2400)
 
-        data = package(dict(request=sign("request", "get_object"),
-                            status=sign("status"), movie=sign("movie")))
+        data = self.payload(sign)
         self.s3.put_object(Bucket=name, Key="boot", Body=data)
-        script = (BOOT.replace("DIGEST", hashlib.sha256(data).hexdigest())
+        script = (self.bootstrap.replace("DIGEST", hashlib.sha256(data).hexdigest())
                   .replace("BOOT_URL", sign("boot", "get_object"))
                   .replace("FAILURE_URL", sign("failure")))
         for subnet in subnet_ids:

@@ -1,0 +1,101 @@
+"""Offline tests for aligned playout, speech resumption and dropped video."""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hosted"))
+from media import GPU, Playout
+from recognizer import HindiGPU
+
+
+class Call:
+    def __init__(self):
+        self.events = []
+
+    async def input_event(self, kind, text=""):
+        self.events.append((kind, text))
+
+
+class SpeechSocket:
+    def __init__(self):
+        self.results = asyncio.Queue()
+
+    def write(self, data):
+        assert int.from_bytes(data[:4], "little") == len(data) - 4
+
+    async def drain(self):
+        pass
+
+    async def readline(self):
+        return await self.results.get()
+
+
+async def speech():
+    socket = SpeechSocket()
+    stt, call = HindiGPU(socket, socket), Call()
+    listener = asyncio.create_task(stt.listen(call))
+
+    async def frames(count, value):
+        for _ in range(count):
+            data = np.full(320, value, dtype="<i2").tobytes()
+            await stt.send_bytes(data)
+            await stt.consider_pause(call, data)
+            await asyncio.sleep(0)
+
+    try:
+        await frames(25, 0)
+        assert not call.events
+        await frames(15, 1000)
+        await frames(5, 0)
+        socket.results.put_nowait(json.dumps("मुझे बताओ"))
+        await frames(4, 0)
+        assert call.events[-1][0] == "turn.eager_end"
+        await frames(12, 1200)
+        assert call.events[-1][0] == "turn.resume"
+        await frames(6, 0)
+        socket.results.put_nowait(json.dumps("मुझे बताओ समय क्या है"))
+        await frames(30, 0)
+        assert [t for k, t in call.events if k == "turn.end"] == ["मुझे बताओ समय क्या है"]
+    finally:
+        listener.cancel()
+        await asyncio.gather(listener, return_exceptions=True)
+
+
+async def media():
+    line = Playout("asha")
+    onset = []
+    line.onset = True
+    line.on_play = lambda: onset.append(True)
+    frames = np.ones((8, 512, 512, 3), np.uint8)
+    pcm = np.full(7680, 1500, dtype="<i2").tobytes()
+    line.push(pcm, frames, 25)
+    pts, _ = line.audio[0]
+    assert abs((line.video[0][0]-line.origin)*24000 - pts) < 1
+    assert line.sound(pts)[0, 0] == 1500 and onset == [True]
+    assert line.picture(line.video[0][0])[0, 0, 0] == 1
+    gpu = GPU(line)
+    gpu.size, gpu.fps = len(pcm), 25
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def render(data):
+        started.set()
+        await release.wait()
+        return frames
+
+    gpu.render = render
+    render_task = asyncio.create_task(gpu.send_audio(pcm, 24000))
+    await started.wait()
+    await gpu.interrupt()
+    release.set()
+    await render_task
+    assert not line.audio and not line.video and not line.sound(pts + 480).any()
+
+
+if __name__ == "__main__":
+    asyncio.run(speech())
+    asyncio.run(media())
+    print("PASS · pause, resumption, single final, aligned audio/video and late frame discard")

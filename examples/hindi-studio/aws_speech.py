@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import re
 
 import av
 import numpy as np
@@ -22,6 +23,7 @@ class Transcribe:
         self.last_try = ""
         self.attempts = 0
         self.quiet = 0
+        self.early = ""
 
     @classmethod
     async def open(cls):
@@ -52,42 +54,63 @@ class Transcribe:
             self.buf.clear()
 
     async def consider_pause(self, call, data):
-        # Overlap recognition and generation, but wait for the final transcript
-        # before playing anything. Ignore tentative text if the speaker resumes.
+        # Overlap recognition and generation. Only the duplex room uses
+        # local endpointing, and only for a complete-sounding Hindi phrase.
         samples = np.frombuffer(data, dtype="<i2").astype(np.float32)
         if np.mean(samples * samples) > 450**2:
+            if self.early and self.quiet >= 3840:
+                self.early = self.partial = ""
+                await call.input_event("turn.resume")
             self.quiet = 0
             return
         self.quiet += len(samples)
-        if (self.quiet >= 4000 and len(self.partial) >= 4 and self.last_try != self.partial
+        fast = getattr(call.socket, "duplex", False)
+        if self.early:
+            return
+        if (fast and self.quiet >= 4160 and len(self.partial.split()) >= 3
+                and re.search(r" (?:है|हैं|क्या|होगा|बताओ|सुनाओ|बताइए|कौन|कैसे|करो|करें|चाहिए|हूँ|होते)[।?!]?$", self.partial)):
+            self.early = self.partial
+            await call.input_event("turn.end", self.early)
+            return
+        if (self.quiet >= (2240 if fast else 4000) and len(self.partial) >= 4 and self.last_try != self.partial
                 and self.attempts < 2):
             self.last_try = self.partial
             self.attempts += 1
             await call.input_event("turn.eager_end", self.partial)
 
+    async def results(self):
+        async for event in self.stream.output_stream:
+            for result in event.transcript.results:
+                if self.closed:
+                    return
+                if result.alternatives:
+                    yield result.alternatives[0].transcript.strip(), result.is_partial
+
     async def listen(self, call):
         speaking = False
         try:
-            async for event in self.stream.output_stream:
-                for result in event.transcript.results:
-                    if self.closed:
-                        return
-                    if not result.alternatives:
+            async for text, partial in self.results():
+                if not text:
+                    continue
+                if not speaking:
+                    await call.input_event("turn.start")
+                    speaking = True
+                if partial:
+                    self.partial = text
+                    if self.early:
                         continue
-                    text = result.alternatives[0].transcript.strip()
-                    if not text:
-                        continue
-                    if not speaking:
-                        await call.input_event("turn.start")
-                        speaking = True
-                    if result.is_partial:
-                        self.partial = text
-                        await call.input_event("turn.update", text)
-                    else:
-                        self.partial = self.last_try = ""
-                        self.attempts = 0
-                        await call.input_event("turn.end", text)
-                        speaking = False
+                    await call.input_event("turn.update", text)
+                else:
+                    self.partial = self.last_try = ""
+                    self.attempts = 0
+                    speaking = False
+                    if self.early:
+                        from conversation import question_key
+                        previous, self.early = self.early, ""
+                        if question_key(previous) == question_key(text):
+                            continue
+                        await call.input_event("turn.resume")
+                    await call.input_event("turn.end", text)
         except Exception:
             raise speech.VoiceError("Amazon Transcribe disconnected. Please reconnect.") from None
         raise speech.VoiceError("Transcription ended. Please reconnect.")
