@@ -9,3 +9,6 @@ argon2-cffi==25.1.0
 cryptography==51.0.1
 aiohttp==3.14.5
 httpx==0.29.0
+amazon-transcribe==0.6.4
+websockets==15.0.1
+../../packages/python

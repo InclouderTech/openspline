@@ -42,6 +42,38 @@ button:disabled{opacity:.55;cursor:wait}
 dialog{width:min(92vw,450px);padding:28px;color:var(--ink);border:none;border-radius:20px;background:var(--paper)}
 dialog::backdrop{background:#0c262379;backdrop-filter:blur(4px)}
 #initial{text-align:center;margin:25vh auto}
+.modes{display:flex;gap:4px;background:#e9eee8;padding:4px;border-radius:13px;margin-bottom:15px}
+.modes button{flex:1;background:none;border-radius:10px;color:var(--muted);font-size:15px;padding:9px 4px}
+.modes button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #163c311c;color:var(--teal)}
+.options{margin-top:14px}
+#livePane .fine{font-size:13px}
+.callLog{border:1px solid var(--line);border-radius:16px;padding:15px;background:#fff;margin:14px 0}
+.callLog .row{gap:4px;flex-wrap:wrap}
+#callStatus{font-size:15px;color:var(--teal)}
+#latency{font-weight:600;color:var(--teal)}
+#latency.late{color:#985112}
+#transcript{height:clamp(115px,20vh,258px);display:flex;flex-direction:column;overflow-y:auto;gap:9px;padding:12px 0 4px;scrollbar-width:thin}
+.welcome{font:18px/1.65 "Nirmala UI",sans-serif;color:var(--muted);margin:auto;text-align:center}
+.bubble{font:17px/1.55 "Nirmala UI",sans-serif;max-width:89%;border-radius:15px;padding:9px 13px;overflow-wrap:anywhere}
+.bubble.user{background:#14695d;color:white;align-self:flex-end;border-bottom-right-radius:2px}
+.bubble.bot{background:var(--pale);align-self:flex-start;border-bottom-left-radius:2px}
+#timing:not(:empty){padding-top:9px;font-size:12px}
+#sendLine{gap:7px}#sendLine input{margin:0;min-width:0;padding:11px}
+#sendLine .primary{padding:11px 16px}
+.callButtons{margin-top:12px;gap:8px}
+.callButtons button{flex:1;padding:12px 4px;border-radius:11px;font-size:14px}
+.secondary{background:var(--pale);color:var(--teal)}
+#hangup{background:#a23829}
+#gpuWarning{font-weight:bold;color:#8d4522}
+#enableAudio{margin-top:8px}
+#exportPane>.row:first-child{margin-top:14px}
+@media(max-width:820px){
+  .layout:has(#inCall:not([hidden])) .scene{max-width:45vw;margin:auto}
+  .layout:has(#inCall:not([hidden])) .under,.layout:has(#inCall:not([hidden])) .modes,
+  .layout:has(#inCall:not([hidden])) .controls>.row{display:none}
+  .layout:has(#inCall:not([hidden])) h1{font-size:30px;text-align:center;margin:0}
+  .layout:has(#inCall:not([hidden])){gap:12px}
+}
 @media(min-width:821px) and (max-height:910px){
 header{min-height:60px;padding:12px 5%}
 #studio{margin:6px auto 15px;max-width:min(1100px,calc(190vh - 278px));gap:5%;grid-template-columns:1fr 1fr}

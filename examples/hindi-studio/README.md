@@ -1,6 +1,6 @@
 # Hindi Studio
 
-Give Asha a Hindi script and export a talking portrait with the Pro model. The page runs on your computer. The GPU starts only when you select **Start AWS Pro**. Synthesizing audio alone uses no GPU.
+Talk to Asha in Hindi or export a talking portrait. The studio runs on your computer. Live voice calls use cloud speech and language services. Video calls use your local GPU for the face. Only the **Pro video** tab launches an AWS GPU.
 
 <img src="asha.png" width="260" alt="Asha, the fictional Hindi Studio avatar">
 
@@ -15,10 +15,32 @@ python3.11 -m venv .venv
 ```
 
 1. Open [Hindi Studio](http://127.0.0.1:7861/) on the same computer. Create the single owner account. Use a unique password of at least 12 characters and keep it safe. There is no password recovery.
-2. Open **Voice settings**, paste your [Cartesia key](https://play.cartesia.ai/keys), and save. Leave the voice ID empty for automatic Hindi voice selection or enter a Cartesia voice ID. The key is checked by the provider when you request audio.
-3. Type in Hindi or dictate with a supported browser. Dictation may send microphone audio to the browser's recognition service. Review the text before sending. Each turn speaks the text you entered.
-4. Select **Listen first**. Pipecat passes the script to the selected speech provider and collects 24 kHz mono audio. The Cartesia path uses [Sonic 3.6](https://docs.cartesia.ai/api-reference/tts/bytes) and the [voices API](https://docs.cartesia.ai/api-reference/voices/list). The separate Edge Swara preview sends text to Microsoft. A Cartesia failure never triggers a provider switch.
-5. For video, configure AWS below, then select **Start AWS Pro**. Wait for the model to load, select **Generate video**, and use **Download MP4** before changing portraits or signing out. The render synthesizes a new take. Provider usage and AWS charges apply. Use **Stop GPU** when finished.
+2. For Cartesia, open **Voice settings**, paste your [Cartesia key](https://play.cartesia.ai/keys), and save. Leave the voice ID empty for automatic Hindi voice selection or enter a Cartesia voice ID. The key is checked when you request speech.
+3. Configure AWS credentials for Bedrock through the Boto3 credential chain or local CSV option below. Calls require permission for the Amazon Nova Micro APAC inference profile. The AWS speech option also needs Transcribe Streaming and Polly access in Mumbai. No EC2 setup is necessary for calls.
+
+## Live call
+
+Choose **Microphone** and **Voice · fastest**, click **Start call**, then grant microphone access. Speak Hindi when you see **Listening**. Use headphones, especially if talking over the assistant. Interrupt a reply by speaking again or pressing **Interrupt**. **Mute mic** disables the microphone track and sends silence. **End call** releases the microphone and clears server-side conversation memory. The transcript remains visible until the next call, portrait change or sign-out. Idle calls close after three minutes.
+
+| Voice | Recognition | Spoken replies |
+| --- | --- | --- |
+| Cartesia | [Ink-2 turn detection](https://docs.cartesia.ai/api-reference/stt/turns/websocket) | [Sonic 3.6 streaming](https://docs.cartesia.ai/api-reference/tts/sse) |
+| AWS · Kajal | [Amazon Transcribe](https://docs.aws.amazon.com/transcribe/latest/dg/streaming-partial-results.html) | [Amazon Polly neural Hindi](https://docs.aws.amazon.com/polly/latest/dg/available-voices.html) |
+| Edge Swara preview | Keyboard input only | Microsoft Edge |
+
+The chosen speech provider receives your speech or text. AWS Bedrock receives the transcript and up to five recent exchanges via the APAC inference profile. Provider charges apply. The pipeline may start a tentative model request during a pause. It waits for final recognition and discards the draft if the words change. No provider switch occurs automatically.
+
+One authenticated WebSocket per call drives the Pipecat processors for 16 kHz microphone input, Hindi transcription, [streaming Nova responses](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html), TTS and 24 kHz playback. Voice mode starts playback as the first PCM arrives. The time shown estimates the interval from the last above-threshold microphone packet to scheduled audio playback. Noise, device latency and network conditions affect it. Keyboard timing starts at submission. Model and speech times can overlap with transcription.
+
+**Live avatar** uses a separate local Lite worker on 127.0.0.1 port 7863. It needs the upstream Linux or WSL2 runtime and Lite weights installed at `~/.local/share/openspline` or `STUDIO_OPEN_SPLINE`. The 352-pixel inference grid is tuned for a laptop GPU. The SDK streams audio into an OpenSpline session. Its browser player synchronizes speech with the actual video frames, adding latency. Use voice mode for the fastest replies.
+
+Run `python check_call.py` for the offline WebSocket and interruption tests. They exercise the real Pipecat graph with simulated recognition, model and speech responses.
+
+## Pro video
+
+1. Type in Hindi or dictate with a supported browser. Dictation may send microphone audio to the browser's recognition service. Review the text before sending. Each render speaks the script you entered.
+2. Select **Listen first**. The Cartesia path uses [Sonic 3.6](https://docs.cartesia.ai/api-reference/tts/bytes) and the [voices API](https://docs.cartesia.ai/api-reference/voices/list). The Edge Swara preview sends text to Microsoft.
+3. Configure the GPU settings below and select **Start AWS Pro**. Wait for the model to load, select **Generate video**, and use **Download MP4** before changing portraits or signing out. The render synthesizes a new take. Use **Stop GPU** when finished.
 
 Each turn accepts up to 360 characters and 30 seconds of speech. Pro generates a complete 25 fps MP4 before playback. The motion seed changes the random starting point for the model. The exact expression depends on the portrait, speech and seed.
 

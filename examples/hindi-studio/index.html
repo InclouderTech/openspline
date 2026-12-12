@@ -38,14 +38,52 @@
    <a class="sub" download="hindi.mp4" id="download" hidden>Download MP4 ↓</a></div>
   <audio id="audio" controls hidden></audio>
   <button id="sample" class="sub" hidden>▷ Play Asha’s Pro sample · Edge Swara</button>
+  <button id="enableAudio" class="primary wide" hidden>Enable live audio</button>
  </section>
  <section class="controls">
-  <div class="eyebrow">Hindi &nbsp; / &nbsp; हिन्दी</div>
-  <h1>Give Asha a voice</h1>
+  <nav class="modes" aria-label="Studio mode">
+    <button id="liveTab" aria-pressed="true">Live call</button>
+    <button id="exportTab" aria-pressed="false">Pro video</button>
+  </nav>
+  <h1 id="title">Talk to Asha</h1>
   <div class="row">
-   <label>Voice<select id="provider"><option value="cartesia">Cartesia · Sonic 3.6</option><option value="preview">Preview · Edge Swara</option></select></label>
+   <label>Voice<select id="provider"><option value="cartesia">Cartesia · Sonic 3.6</option><option value="aws" id="awsOption">AWS · Kajal</option><option value="preview">Preview · Edge Swara</option></select></label>
    <button class="sub" id="keyStatus">Add key</button>
   </div>
+  <section id="livePane">
+   <div id="callSetup">
+    <div class="row options">
+     <label>Input<select id="callInput"><option value="mic">Microphone</option><option value="keyboard">Keyboard</option></select></label>
+     <label>Playback<select id="callMode"><option value="voice">Voice · fastest</option><option value="avatar">Live avatar</option></select></label>
+    </div>
+    <p class="fine" id="callHint"></p>
+   </div>
+   <div class="callLog">
+    <div class="row">
+     <strong id="callStatus" role="status">Ready for a call</strong>
+     <span class="fine" id="latency"></span>
+    </div>
+    <div id="transcript" role="log" aria-label="Conversation" lang="hi">
+     <div class="welcome">नमस्ते! आप मुझसे हिंदी में बात कर सकते हैं।</div>
+    </div>
+    <div class="fine" id="timing"></div>
+   </div>
+   <button id="startCall" class="primary wide">Start call →</button>
+   <section id="inCall" hidden>
+    <form id="sendLine" class="row">
+     <input id="utterance" maxlength="360" placeholder="Type a question in Hindi or English" autocomplete="off" aria-label="Question">
+     <button class="primary" id="say">Send</button>
+    </form>
+    <div class="row callButtons">
+     <button id="mute" class="secondary">Mute mic</button>
+     <button id="interrupt" class="secondary">Interrupt</button>
+     <button id="hangup" class="primary">End call</button>
+    </div>
+   </section>
+   <p class="fine" id="privacy"></p>
+   <p class="fine" hidden id="gpuWarning">Your export GPU is active. Use Pro video to stop it.</p>
+  </section>
+  <section id="exportPane" hidden>
   <div class="row"><label for="script">What should she say?</label><button id="mic" class="sub" hidden>◉ Dictate in Hindi</button></div>
   <textarea id="script" lang="hi" maxlength="360" rows="4">नमस्ते, मैं आशा हूँ। आप मुझसे हिंदी में बात कर सकते हैं। आज मैं आपकी क्या मदद कर सकती हूँ?</textarea>
   <div class="row"><span id="count" class="fine"></span><button class="sub" id="listen">▷ Listen first</button></div>
@@ -56,6 +94,7 @@
   <div class="row worker"><div><strong id="status">GPU offline</strong><div class="fine" id="timer">AWS Mumbai · g5.2xlarge</div></div><button id="stop" class="sub" hidden>Stop GPU</button></div>
   <button id="render" class="primary wide">Start AWS Pro →</button>
   <p class="fine" id="usage">AWS charges apply while running. Stops after 8 idle minutes or 30 minutes total. Each reply renders before playback.</p>
+  </section>
   <p class="error" id="studioError" role="alert"></p>
  </section>
 </main>

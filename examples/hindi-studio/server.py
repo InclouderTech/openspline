@@ -12,12 +12,13 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, SecretStr
 
 import speech
+import call_server
 from cloud import Cloud
 from vault import Vault
 
@@ -98,6 +99,8 @@ async def local_only(req: Request, call_next):
     r = await call_next(req)
     r.headers["Cache-Control"] = "no-store"
     r.headers["Content-Security-Policy"] = ("default-src 'self'; media-src 'self' blob:; "
+                                            f"connect-src 'self' ws://127.0.0.1:{PORT} "
+                                            "http://127.0.0.1:7863 ws://127.0.0.1:7863; "
                                             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
     r.headers["Referrer-Policy"] = "no-referrer"
     r.headers["X-Content-Type-Options"] = "nosniff"
@@ -127,11 +130,28 @@ async def index():
 
 @app.get("/assets/{name}")
 async def assets(name: str):
-    if name in ("app.js", "style.css", "asha.png"):
+    if name in ("app.js", "style.css", "asha.png", "call.js", "mic-worklet.js"):
         return FileResponse(HERE / name)
+    if name in ("socket.js", "playout.js"):
+        return FileResponse(HERE.parents[1] / "packages/server/src/openspline_server/static/browser" / name)
     if name == "maya.png" and "maya" in PORTRAITS:
         return FileResponse(PORTRAITS["maya"])
     raise HTTPException(404)
+
+
+@app.websocket("/api/live")
+async def live(ws: WebSocket):
+    if ws.headers.get("origin") != ORIGIN or ws.headers.get("host") != ORIGIN.split("//")[1]:
+        return await ws.close(code=4403)
+    sid = digest(ws)
+
+    def allowed():
+        entry = sessions.get(sid)
+        return entry is not None and entry[2] > time.monotonic()
+
+    if not allowed():
+        return await ws.close(code=4401)
+    await call_server.handle(ws, PORTRAITS, vault, sessions[sid][1], allowed)
 
 
 @app.get("/api/state")

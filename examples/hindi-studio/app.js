@@ -1,6 +1,8 @@
+import {LiveCall} from './call.js';
 const $ = id => document.getElementById(id);
 const show = (id, visible) => { $(id).hidden = !visible; };
 let state = {}, face = 'asha', rendering = false, videoURL, audioURL, polling = false;
+let live = true;
 const names = {asha:'Asha', maya:'Maya'};
 const namesHi = {asha:'आशा', maya:'माया'};
 const stages = {
@@ -37,10 +39,12 @@ function selectFace(name){
   face=name; count();
   $('portrait').src = '/assets/'+name+'.png';
   $('badge').textContent = names[face]+' · Hindi';
-  document.querySelector('.controls h1').textContent = 'Give '+names[face]+' a voice';
+  $('title').textContent = live ? 'Talk to '+names[face] : 'Give '+names[face]+' a voice';
+  if(live) call.reset();
   document.querySelectorAll('.face').forEach(b=>b.classList.toggle('selected',b.dataset.face===name));
 }
 function hints(){
+  call.hints();
   $('providerHint').textContent = $('provider').value==='preview' ?
     'Preview sends your text to Microsoft Edge for Hindi speech.' :
     'Pipecat sends your text to Cartesia. Your voice plan applies.';
@@ -49,7 +53,7 @@ function draw(){
   const s=state;
   const ready=['ready','complete','error'].includes(s.stage);
   const starting = s.worker || s.stage === 'launching';
-  const blocked = rendering || !!s.busy;
+  const blocked = rendering || !!s.busy || call.active;
   $('status').textContent = s.busy==='speech' ? 'Generating speech…' :
     s.stage==='rendering' && s.total ? 'Rendering · '+s.block+' of '+s.total+' blocks' :
     s.busy==='render' ? 'Preparing portrait…' : stages[s.stage] || 'Connecting…';
@@ -58,7 +62,10 @@ function draw(){
   $('render').disabled = blocked || (starting && !ready);
   show('stop',s.worker);
   ['stop','listen','mic','provider','script','size','seed','settings','keyStatus','logout','sample'].forEach(id=>$(id).disabled=blocked);
-  show('sample',s.sample);
+  show('sample',s.sample&&!live);
+  show('gpuWarning',s.worker);
+  $('exportTab').disabled=$('liveTab').disabled=call.active || rendering;
+  $('startCall').disabled=rendering;
   document.querySelectorAll('.face').forEach(el=>el.disabled=blocked);
   $('keyStatus').textContent=s.saved ? 'Key saved ✓' : s.configured ? 'Key configured' : 'Add key';
   if(s.notice) $('studioError').textContent=s.notice;
@@ -70,17 +77,18 @@ async function refresh(){
   show('auth',!state.user);show('studio',!!state.user);show('account',!!state.user);
   if(!state.user){
     if(prev){
-      clearMedia();$('vault').close();$('keys').reset();$('script').value=$('script').defaultValue;
+      call.end();clearMedia();$('vault').close();$('keys').reset();$('script').value=$('script').defaultValue;
       selectFace('asha');$('studioError').textContent='';
     }
     $('greeting').textContent=state.setup?'Set up your studio':'Welcome back';
-    $('intro').textContent=state.setup?'Create the owner account for this computer.':'Sign in to create a Hindi avatar video.';
+    $('intro').textContent=state.setup?'Create the owner account for this computer.':'Sign in to start a live Hindi conversation.';
     $('submitLogin').textContent=state.setup?'Create account →':'Sign in →';
     $('password').autocomplete=state.setup?'new-password':'current-password';
     return;
   }
   if(!prev){
     $('provider').value=(state.saved||state.configured)?'cartesia':'preview';
+    $('callInput').value=$('provider').value==='preview'?'keyboard':'mic';
     hints();count();show('maya',state.faces.includes('maya'));
     if(state.faces.includes('maya'))$('maya').querySelector('img').src='/assets/maya.png';
   }
@@ -110,13 +118,14 @@ async function save(remove){
     if(!remove&&!secret&&!state.saved&&!state.configured)throw new Error('Enter a Cartesia key.');
     await api('voice',{secret:secret||null,voice:$('voice').value.trim(),remove});
     $('vault').close();await refresh();
-    $('provider').value=(state.saved||state.configured)?'cartesia':'preview';hints();
+    $('provider').value=(state.saved||state.configured)?'cartesia':'preview';
+    $('callInput').value=$('provider').value==='preview'?'keyboard':'mic';hints();
   }catch(err){$('voiceError').textContent=err.message;}
 }
 $('keys').onsubmit=e=>{e.preventDefault();save(false);};
 $('remove').onclick=()=>{if(confirm('Remove your saved Cartesia key and voice ID?'))save(true);};
 $('script').oninput=count;
-$('provider').onchange=hints;
+$('provider').onchange=()=>{$('callInput').value=$('provider').value==='preview'?'keyboard':'mic';hints();};
 document.querySelectorAll('.face').forEach(el=>el.onclick=()=>selectFace(el.dataset.face));
 async function worker(action){
   $('studioError').textContent='';$('render').disabled=$('stop').disabled=true;
@@ -164,6 +173,25 @@ if(Recognition){
     $('mic').textContent='Listening…';rec.start();
   };
 }
+const call=new LiveCall({getFace:()=>face, getName:()=>names[face],draw,clearMedia});
+$('startCall').onclick=()=>{
+  if($('provider').value==='cartesia'&&!state.saved&&!state.configured){settings();return;}
+  call.start();
+};
+function toggleMode(enabled){
+  $('awsOption').hidden=!enabled;
+  if(!enabled&&$('provider').value==='aws'){
+    $('provider').value=(state.saved||state.configured)?'cartesia':'preview';
+    $('callInput').value=$('provider').value==='preview'?'keyboard':'mic';
+  }
+  live=enabled;
+  $('liveTab').setAttribute('aria-pressed',String(live));
+  $('exportTab').setAttribute('aria-pressed',String(!live));
+  show('livePane',live);show('exportPane',!live);
+  $('studioError').textContent='';selectFace(face);hints();draw();
+}
+$('liveTab').onclick=()=>toggleMode(true);
+$('exportTab').onclick=()=>toggleMode(false);
 await refresh().catch(()=>{$('initial').textContent='Could not reach the studio. Restart the launcher.';});
 setInterval(async()=>{
   if(polling || !state.user) return;
