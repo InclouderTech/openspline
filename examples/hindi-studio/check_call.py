@@ -41,6 +41,28 @@ async def check(home):
     import server
     import conversation
     import speech
+    from pro_session import ProSession
+
+    assert conversation.question_key("यह क्या है?") == conversation.question_key("यह क्या")
+    assert conversation.question_key("क्या यह सही है?") != conversation.question_key("क्या यह गलत है?")
+    output = []
+
+    class Socket:
+        async def send_json(self, data):
+            output.append(data)
+
+    pro = ProSession(Socket(), server.gpu)
+    pro.size, pro.fps = 4800, 10
+    mock_frame = base64.b64encode(b"frame").decode()
+    with patch.object(pro, "exchange", return_value=[mock_frame]):
+        await pro.send_audio(bytes(2400), 24000)
+        assert not output
+        await pro.interrupt()
+        await pro.send_audio(b"\x01" * 6000, 24000)
+        assert len(output) == 1
+        await pro.end_turn()
+        assert len(output) == 2 and output[0]["type"] == "pro_frames"
+        assert b"".join(base64.b64decode(packet["audio"]) for packet in output) == b"\x01" * 6000
 
     key, password = secrets.token_urlsafe(30), secrets.token_urlsafe(20)
     unlock = server.vault.register("test", password)

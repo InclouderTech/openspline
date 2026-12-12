@@ -21,6 +21,7 @@ ROOT = HERE.parents[1]
 REGION = "ap-south-1"
 PREFIX = "os-hindi-pro-"
 TYPE = "g5.2xlarge"
+LIVE_TYPE = "g6e.2xlarge"
 BOOT = """#!/bin/bash
 set -eu
 umask 077
@@ -68,9 +69,9 @@ def package(endpoints):
 
         add("endpoints.json", json.dumps(endpoints).encode())
         for path in (HERE / "gpu").glob("*"):
-            if path.name in ("render.py", "install.sh", "worker.py"):
+            if path.name in ("render.py", "install.sh", "worker.py", "pro_live.py"):
                 add("gpu/" + path.name, path.read_bytes().replace(b"\r\n", b"\n"))
-        for filename in ("server.txt", "cu126.txt"):
+        for filename in ("server.txt", "cu126.txt", "cu128.txt"):
             add("requirements/" + filename, (ROOT / "requirements" / filename).read_bytes())
         for subdir in ("packages/server/src", "packages/python/src"):
             for path in (ROOT / subdir).rglob("*"):
@@ -111,20 +112,20 @@ class Cloud:
         tmp.write_text(json.dumps(info))
         tmp.replace(self.state)
 
-    def start(self):
+    def start(self, live=False):
         with self.lock:
             if self.current():
                 return
             self.stage = "launching"
             try:
                 self.connect()
-                self.launch()
+                self.launch(live=live)
             except Exception:
                 self.stage = "failed"
                 self._stop()
                 raise
 
-    def launch(self):
+    def launch(self, live=False):
         subnet_ids = os.environ["STUDIO_SUBNETS"].split(",")
         group = os.environ["STUDIO_SG"]
         ami = os.environ["STUDIO_AMI"]
@@ -135,7 +136,8 @@ class Cloud:
         if not image["Name"].startswith("Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)"):
             raise ValueError("Use an Amazon Deep Learning Base GPU AMI")
         name = PREFIX + uuid.uuid4().hex[:24]
-        info = dict(bucket=name, start=time.time(), instance=None)
+        instance_type = LIVE_TYPE if live else TYPE
+        info = dict(bucket=name, start=time.time(), instance=None, live=live, instance_type=instance_type)
         self.s3.create_bucket(Bucket=name, CreateBucketConfiguration={"LocationConstraint": REGION})
         self.save(info)
         self.s3.put_public_access_block(Bucket=name, PublicAccessBlockConfiguration=dict(
@@ -158,7 +160,7 @@ class Cloud:
         for subnet in subnet_ids:
             try:
                 r = self.ec2.run_instances(
-                    MinCount=1, MaxCount=1, ImageId=ami, InstanceType=TYPE,
+                    MinCount=1, MaxCount=1, ImageId=ami, InstanceType=instance_type,
                     NetworkInterfaces=[dict(DeviceIndex=0, AssociatePublicIpAddress=True,
                                             SubnetId=subnet, Groups=[group], DeleteOnTermination=True)],
                     BlockDeviceMappings=[dict(DeviceName=image["RootDeviceName"], Ebs=dict(

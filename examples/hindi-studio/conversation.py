@@ -52,6 +52,14 @@ def message(role, text):
     return {"role": role, "content": [{"text": text}]}
 
 
+def question_key(text):
+    """Allow a final Hindi copula omitted from a tentative question."""
+    text = text.rstrip(" ।!?.,")
+    if re.search(r"(?:^|\s)(?:क्या|कब|कहाँ|कैसे|कितने|कौन|क्यों)(?:\s|$)", text):
+        return re.sub(r"\s+हैं?$", "", text)
+    return text
+
+
 class Reply:
     """Start on a tentative end of speech. Emit nothing until the user actually stops."""
 
@@ -344,7 +352,7 @@ class Conversation:
             if not text:
                 return
             if kind in ("turn.eager_end", "turn.end", "typed"):
-                if not self.reply or self.reply.text.rstrip(" ।!?.,") != text.rstrip(" ।!?.,"):
+                if not self.reply or question_key(self.reply.text) != question_key(text):
                     self.abort_reply()
                     self.reply = Reply(self, text)
                 if kind != "turn.eager_end":

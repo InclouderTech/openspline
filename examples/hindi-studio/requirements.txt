@@ -1,5 +1,6 @@
 pipecat-ai[cartesia]==0.0.108
 av==16.1.0
+pillow==12.3.0
 fastapi==0.168.0
 uvicorn==0.56.0
 python-dotenv==1.2.4

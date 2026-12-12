@@ -13,7 +13,9 @@ tar -xzf uv.tgz --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
 python3 gpu/worker.py downloading
 .venv/bin/python -m openspline_server.cli models --quality high &
 model_pid=$!
-./uv pip install --require-hashes --torch-backend cu126 -r requirements/server.txt -r requirements/cu126.txt
+cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader)
+case "$cap" in 1[012].*) cuda=cu128 ;; *) cuda=cu126 ;; esac
+./uv pip install --require-hashes --torch-backend "$cuda" -r requirements/server.txt -r "requirements/$cuda.txt"
 wait "$model_pid" || .venv/bin/python -m openspline_server.cli models --quality high
 python3 gpu/worker.py loading
 exec .venv/bin/python -u gpu/worker.py

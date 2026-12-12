@@ -9,6 +9,7 @@ export class LiveCall {
     this.ui=ui;
     this.active=false;
     this.generation=0;
+    this.epoch=0;
     this.sources=new Set();
     $('callInput').onchange=$('callMode').onchange=()=>this.hints();
     $('hangup').onclick=()=>this.end();
@@ -42,9 +43,10 @@ export class LiveCall {
     const preview=$('provider').value==='preview', aws=$('provider').value==='aws';
     $('callInput').options[0].disabled=preview;
     if(preview)$('callInput').value='keyboard';
-    const mic=$('callInput').value==='mic', video=$('callMode').value==='avatar';
+    const mic=$('callInput').value==='mic', video=$('callMode').value==='avatar', pro=$('callMode').value==='pro';
     label('callHint',(mic?'Speak naturally in Hindi. You can interrupt at any time. Headphones help avoid echo. ':
-      'Type a question and hear the answer in Hindi. ')+(video?
+      'Type a question and hear the answer in Hindi. ')+(pro?
+      'AWS Pro animates your portrait from synthesized speech. GPU shutdown is scheduled after 8 idle minutes or 30 minutes total.':video?
       'Your laptop animates the face. No AWS Pro GPU is needed. Wait for Listening before speaking.':'Voice starts as audio arrives. Target under 2 seconds.'));
     label('privacy',aws?(mic?'Amazon Transcribe receives your microphone audio. ':'')+
       'AWS Nova and Polly generate the spoken answer. AWS charges apply.':(mic?'Cartesia receives your microphone audio. ':'')+
@@ -87,7 +89,9 @@ export class LiveCall {
     label('studioError','');label('mute','Mute mic');
     label('callStatus','Connecting…');
     const mic=$('callInput').value==='mic', video=$('callMode').value==='avatar';
-    const opts={mic,video,face:this.ui.getFace(),provider:$('provider').value};
+    this.pro=$('callMode').value==='pro';
+    this.decode=Promise.resolve();
+    const opts={mic,video,pro:this.pro,face:this.ui.getFace(),provider:$('provider').value};
     show('startCall',false);show('inCall',true);show('callSetup',false);
     show('mute',mic);$('say').disabled=$('mute').disabled=$('interrupt').disabled=true;
     try{
@@ -140,6 +144,14 @@ export class LiveCall {
   event(msg){
     switch(msg.type){
       case 'loading':label('callStatus',msg.text);break;
+      case 'pro_ready':label('callStatus','AWS Pro ready · '+msg.fps+' fps');break;
+      case 'pro_frames':{
+        const epoch=this.epoch;
+        this.decode=this.decode.then(()=>this.proFrames(msg,epoch)).catch(()=>{
+          if(epoch===this.epoch)this.end('Could not play AWS Pro video. Please reconnect.');
+        });
+        break;
+      }
       case 'viewer':{
         const player=this.player=new SocketPlayback(msg.session,$('player'));
         $('player').controls=false;
@@ -184,10 +196,10 @@ export class LiveCall {
         $('transcript').scrollTop=$('transcript').scrollHeight;break;
       case 'audio_start':
         this.ttsMs=msg.tts_ms;this.serverMs=msg.server_ms;
-        if(this.player)label('callStatus','Syncing the avatar…');
+        if(this.player||this.pro)label('callStatus','Syncing the avatar…');
         break;
       case 'complete':
-        if(this.player||!this.sources.size)label('callStatus',this.listening());
+        if(this.player||(!this.waiting&&!this.sources.size))label('callStatus',this.listening());
         break;
       case 'turn_error':
         this.stopPlayback();this.waiting=false;
@@ -211,6 +223,28 @@ export class LiveCall {
     label('timing',recog+'AI first token '+this.modelMs+' ms · Voice '+this.ttsMs+' ms');
     this.latestVoice=0;
   }
+  async proFrames({frames,fps,audio},epoch){
+    if(!this.active||epoch!==this.epoch)return;
+    const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+    const images=await Promise.all(frames.map(s=>createImageBitmap(new Blob([decode(s)],{type:'image/jpeg'}))));
+    if(!this.active||epoch!==this.epoch){images.forEach(img=>img.close());return;}
+    const canvas=$('proCanvas'),clock=this.output,pcm=decode(audio);
+    const at=this.play(pcm.buffer);
+    images.forEach((img,i)=>{
+      const when=at+i/fps;
+      if(i/fps>=pcm.length/48000+.25){img.close();return;}
+      setTimeout(()=>{
+        if(epoch===this.epoch && this.active){
+          if(canvas.width!==img.width||canvas.height!==img.height){
+            canvas.width=img.width;canvas.height=img.height;
+          }
+          canvas.getContext('2d').drawImage(img,0,0);
+          show('portrait',false);show('badge',false);show('proCanvas',true);
+        }
+        img.close();
+      },Math.max(0,1000*(when-clock.currentTime)));
+    });
+  }
   play(data){
     const ctx=this.output,pcm=new Int16Array(data);
     if(!ctx||!pcm.length)return;
@@ -228,8 +262,10 @@ export class LiveCall {
       if(this.sources.delete(src)&&!this.sources.size&&this.active&&!this.waiting)label('callStatus',this.listening());
       src.disconnect();
     };
+    return at;
   }
   stopPlayback(){
+    this.epoch++;
     this.player?.clear();
     for(const src of this.sources){src.stop();src.disconnect();}
     this.sources.clear();this.lastEnd=0;

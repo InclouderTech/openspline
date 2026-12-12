@@ -20,6 +20,7 @@ class Transcribe:
         self.closed = False
         self.partial = ""
         self.last_try = ""
+        self.attempts = 0
         self.quiet = 0
 
     @classmethod
@@ -58,8 +59,10 @@ class Transcribe:
             self.quiet = 0
             return
         self.quiet += len(samples)
-        if (self.quiet >= 3200 and len(self.partial) >= 4 and not self.last_try):
+        if (self.quiet >= 4000 and len(self.partial) >= 4 and self.last_try != self.partial
+                and self.attempts < 2):
             self.last_try = self.partial
+            self.attempts += 1
             await call.input_event("turn.eager_end", self.partial)
 
     async def listen(self, call):
@@ -82,6 +85,7 @@ class Transcribe:
                         await call.input_event("turn.update", text)
                     else:
                         self.partial = self.last_try = ""
+                        self.attempts = 0
                         await call.input_event("turn.end", text)
                         speaking = False
         except Exception:

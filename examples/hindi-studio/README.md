@@ -1,6 +1,6 @@
 # Hindi Studio
 
-Talk to Asha in Hindi or export a talking portrait. The studio runs on your computer. Live voice calls use cloud speech and language services. Video calls use your local GPU for the face. Only the **Pro video** tab launches an AWS GPU.
+Talk to Asha in Hindi or export a talking portrait. The studio and account database run on your computer. Live calls use cloud speech and language services. For live video, choose a local Lite worker or a Pro GPU in AWS Mumbai.
 
 <img src="asha.png" width="260" alt="Asha, the fictional Hindi Studio avatar">
 
@@ -16,9 +16,13 @@ python3.11 -m venv .venv
 
 1. Open [Hindi Studio](http://127.0.0.1:7861/) on the same computer. Create the single owner account. Use a unique password of at least 12 characters and keep it safe. There is no password recovery.
 2. For Cartesia, open **Voice settings**, paste your [Cartesia key](https://play.cartesia.ai/keys), and save. Leave the voice ID empty for automatic Hindi voice selection or enter a Cartesia voice ID. The key is checked when you request speech.
-3. Configure AWS credentials for Bedrock through the Boto3 credential chain or local CSV option below. Calls require permission for the Amazon Nova Micro APAC inference profile. The AWS speech option also needs Transcribe Streaming and Polly access in Mumbai. No EC2 setup is necessary for calls.
+3. Configure AWS credentials for Bedrock through the Boto3 credential chain or local CSV option below. Calls require permission for the Amazon Nova Micro APAC inference profile. The AWS speech option also needs Transcribe Streaming and Polly access in Mumbai. AWS Pro requires the additional EC2 and S3 settings below.
 
 ## Live call
+
+For an **AWS Pro · live** microphone call, open [Asha on Pro](http://127.0.0.1:7861/?call=asha&mode=pro) or [Maya on Pro](http://127.0.0.1:7861/?call=maya&mode=pro). These links select AWS speech. You can choose Cartesia before you start. If the GPU is offline, select **Start AWS Pro** and wait for it to load. Select **Start AWS Pro call**, allow microphone access and wait for **Listening**. Select **End call**, then **Stop GPU** to stop billing for the instance.
+
+Pipecat groups synthesized speech into short blocks. The Pro worker keeps its motion and audio history across blocks and sends back H.264 video for each one. The controller decodes those frames for the browser, which schedules them against the audio clock. This adds latency. Frame rate depends on a warmup measurement. Network delays can cause pauses. The GPU receives the portrait and synthetic speech. Your microphone audio goes to the selected speech service.
 
 Open a microphone call with [Asha](http://127.0.0.1:7861/?call=asha) or [Maya](http://127.0.0.1:7861/?call=maya). These links select the live avatar and your configured Cartesia voice, or AWS speech if you have no Cartesia key. Maya requires the optional second portrait. For the quickest response, use [voice only with AWS Kajal](http://127.0.0.1:7861/?call=asha&mode=voice). The microphone stays off until you click **Start call**.
 
@@ -34,7 +38,7 @@ The chosen speech provider receives your speech or text. AWS Bedrock receives th
 
 One authenticated WebSocket per call drives the Pipecat processors for 16 kHz microphone input, Hindi transcription, [streaming Nova responses](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html), TTS and 24 kHz playback. Voice mode starts playback as the first PCM arrives. The time shown estimates the interval from the last above-threshold microphone packet to scheduled audio playback. Noise, device latency and network conditions affect it. Keyboard timing starts at submission. Model and speech times can overlap with transcription.
 
-**Live avatar** uses a separate local Lite worker on 127.0.0.1 port 7863. It needs the upstream Linux or WSL2 runtime and Lite weights installed at `~/.local/share/openspline` or `STUDIO_OPEN_SPLINE`. The 352-pixel inference grid is tuned for a laptop GPU. The SDK streams audio into an OpenSpline session. Its browser player synchronizes speech with the actual video frames, adding latency. Use voice mode for the fastest replies.
+**Local avatar** uses a separate local Lite worker on 127.0.0.1 port 7863. It needs the upstream Linux or WSL2 runtime and Lite weights installed at `~/.local/share/openspline` or `STUDIO_OPEN_SPLINE`. The 352-pixel inference grid is tuned for a laptop GPU. The SDK streams audio into an OpenSpline session. Its browser player synchronizes speech with the actual video frames, adding latency. Use voice mode for the fastest replies.
 
 Run `python check_call.py` for the offline WebSocket and interruption tests. They exercise the real Pipecat graph with simulated recognition, model and speech responses.
 
@@ -48,7 +52,7 @@ Each turn accepts up to 360 characters and 30 seconds of speech. Pro generates a
 
 ## AWS configuration
 
-This example uses one on-demand g5.2xlarge in ap-south-1. Provide an AWS session through the usual Boto3 credential chain or an optional local credential CSV. Put the following settings in `~/.local/share/openspline-hindi/cloud.env` outside Git, with permissions 0600. Replace the example values. Choose an Amazon Deep Learning Base OSS Nvidia Driver GPU AMI for Ubuntu 22.04 x86-64, one or more public subnets and a security group in the same VPC with **no inbound rules** and outbound HTTPS.
+This example uses one on-demand instance in ap-south-1. Live Pro starts a g6e.2xlarge with an L40S. Video export starts a g5.2xlarge if no GPU is active. Stop an export worker before switching to live Pro. Provide an AWS session through the usual Boto3 credential chain or an optional local credential CSV. Put the following settings in `~/.local/share/openspline-hindi/cloud.env` outside Git, with permissions 0600. Replace the example values. Choose an Amazon Deep Learning Base OSS Nvidia Driver GPU AMI for Ubuntu 22.04 x86-64, one or more public subnets and a security group in the same VPC with **no inbound rules** and outbound HTTPS.
 
 ```dotenv
 STUDIO_ACCOUNT=your-aws-account-number
@@ -60,9 +64,9 @@ STUDIO_SG=sg-replace
 # STUDIO_SAMPLE=/absolute/path/to/asha-preview.mp4
 ```
 
-The caller needs permissions for EC2 image, instance and security group lookups, launching, tagging and terminating the GPU, and creating, securing and cleaning up the temporary S3 bucket. The worker uses the repository's pinned CUDA 12.6 dependencies and pinned Pro weights. The first start downloads both.
+The caller needs permissions for EC2 image, instance and security group lookups, launching, tagging and terminating the GPU, and creating, securing and cleaning up the temporary S3 bucket. The worker downloads the repository's pinned CUDA dependencies and pinned Pro weights at startup.
 
-The controller sends the portrait, audio and rendering settings to an expiring worker through a private S3 bucket. The worker uses short-lived signed URLs. The local account, Cartesia key and AWS credentials stay off the GPU. Launching starts a new billable instance with an encrypted 100 GiB root disk. Startup, storage, public IPv4 and transfers can incur charges. The controller removes job media after delivery.
+The controller sends the portrait, audio and rendering settings to an expiring worker through a private S3 bucket. The worker uses short-lived signed URLs. The local account, Cartesia key and AWS credentials stay off the GPU. Launching starts a new billable instance with an encrypted 100 GiB root disk. Startup, storage, public IPv4 and transfers can incur charges. The controller removes media after a call closes or an export completes.
 
 The worker requests shutdown after eight idle minutes once ready. A boot timer and the controller also limit runs to approximately 30 minutes. The instance is configured to [terminate on shutdown](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Using_ChangingInstanceInitiatedShutdownBehavior.html) and delete its disk. Closing the browser alone leaves the controller running. Stop the worker before exiting. After a crash, reopen the controller to reconcile its local worker record. If network or permission failures prevent cleanup, check EC2 and S3 for resources with the prefix `os-hindi-pro-`. A bucket lifecycle rule expires leftover objects after one day.
 

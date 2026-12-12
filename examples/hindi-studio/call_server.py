@@ -14,6 +14,7 @@ from openspline.config import OpensplineConfig
 import conversation
 import speech
 import aws_speech
+from pro_session import pro_video
 
 HERE = Path(__file__).resolve().parent
 GPU_URL = "http://127.0.0.1:7863"
@@ -69,7 +70,7 @@ async def local_video(ws, portrait):
                 await worker.wait()
 
 
-async def run(ws, opts, portraits, key, voice, allowed):
+async def run(ws, opts, portraits, key, voice, allowed, gpu):
     face, provider = opts.get("face"), opts.get("provider")
     mic, video = opts.get("mic") is True, opts.get("video") is True
     if face not in portraits or provider not in ("cartesia", "preview", "aws"):
@@ -80,7 +81,10 @@ async def run(ws, opts, portraits, key, voice, allowed):
         raise speech.VoiceError("Choose Cartesia or AWS for microphone calls.")
     async with contextlib.AsyncExitStack() as stack:
         await ws.send_json({"type": "loading", "text": "Connecting Pipecat…"})
-        avatar = await stack.enter_async_context(local_video(ws, portraits[face])) if video else None
+        if opts.get("pro") is True:
+            avatar = await stack.enter_async_context(pro_video(ws, gpu, portraits[face]))
+        else:
+            avatar = await stack.enter_async_context(local_video(ws, portraits[face])) if video else None
         model = await asyncio.to_thread(conversation.bedrock_client)
         stack.callback(model.close)
         stt = http = voice_id = polly = None
@@ -109,7 +113,7 @@ async def run(ws, opts, portraits, key, voice, allowed):
         await call.run(allowed)
 
 
-async def handle(ws, portraits, vault, owner_key, allowed):
+async def handle(ws, portraits, vault, owner_key, allowed, gpu):
     await ws.accept()
     error = None
     try:
@@ -122,7 +126,7 @@ async def handle(ws, portraits, vault, owner_key, allowed):
                 voice = vault.describe()[1] or os.getenv("CARTESIA_VOICE_ID", "")
             else:
                 key = voice = None
-            await run(ws, opts, portraits, key, voice, allowed)
+            await run(ws, opts, portraits, key, voice, allowed, gpu)
     except WebSocketDisconnect:
         pass
     except speech.VoiceError as exc:

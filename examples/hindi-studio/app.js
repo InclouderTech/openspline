@@ -8,10 +8,11 @@ const namesHi = {asha:'आशा', maya:'माया'};
 const params = new URLSearchParams(location.search);
 const requestedFace = ['asha','maya'].includes(params.get('call')) ? params.get('call') : null;
 const quickVoice = params.get('mode') === 'voice';
+const quickPro = params.get('mode') === 'pro';
 const stages = {
   off:'GPU offline', launching:'Starting GPU…', booting:'Booting AWS…',
   installing:'Installing OpenSpline…', downloading:'Loading Pro weights…',
-  loading:'Warming up the GPU…', ready:'Pro is ready', complete:'Pro is ready',
+  loading:'Warming up the GPU…', ready:'Pro is ready', complete:'Pro is ready', streaming:'Pro live',
   error:'Last render failed · ready to retry', rendering:'Rendering…', failed:'GPU launch failed'
 };
 async function api(path, body) {
@@ -33,6 +34,7 @@ function clearMedia(){
   if(audioURL) URL.revokeObjectURL(audioURL);
   videoURL=audioURL=null;
   show('badge',true);show('portrait',true);show('download',false);
+  show('proCanvas',false);
   $('download').removeAttribute('href');
 }
 function count(){$('count').textContent = $('script').value.length + ' / 360';}
@@ -60,15 +62,26 @@ function draw(){
   $('status').textContent = s.busy==='speech' ? 'Generating speech…' :
     s.stage==='rendering' && s.total ? 'Rendering · '+s.block+' of '+s.total+' blocks' :
     s.busy==='render' ? 'Preparing portrait…' : stages[s.stage] || 'Connecting…';
-  $('timer').textContent = 'AWS Mumbai · g5.2xlarge' + (s.worker ? ' · ≤ '+Math.ceil(s.remaining/60)+' min left' : '');
+  const pro = $('callMode').value==='pro';
+  const timer = 'AWS Mumbai · '+(s.gpu_type || (live && pro?'g6e.2xlarge':'g5.2xlarge')) +
+    (s.worker ? ' · ≤ '+Math.ceil(s.remaining/60)+' min left' : '');
+  $('timer').textContent = timer;
   $('render').textContent = !starting ? 'Start AWS Pro →' : (blocked ? 'Working…' : ready ? 'Generate video →' : 'Starting Pro…');
   $('render').disabled = blocked || (starting && !ready);
   show('stop',s.worker);
   ['stop','listen','mic','provider','script','size','seed','settings','keyStatus','logout','sample'].forEach(id=>$(id).disabled=blocked);
   show('sample',s.sample&&!live);
-  show('gpuWarning',s.worker);
+  show('gpuWarning',s.worker||pro);
+  show('stopLive',s.worker&&!call.active);
+  $('stopLive').disabled=blocked;
+  const incompatible=pro && s.worker && !s.live_pro;
+  $('proStatus').textContent = (incompatible?'Stop the export GPU to switch to live.':
+    (stages[s.stage] || 'Connecting…'))+' · '+timer;
   $('exportTab').disabled=$('liveTab').disabled=call.active || rendering;
-  $('startCall').disabled=rendering;
+  const canCall=s.live_pro && (ready || s.stage==='streaming');
+  $('startCall').textContent = !pro ? 'Start call →' : !starting ? 'Start AWS Pro →' :
+    incompatible ? 'Stop export GPU first' : canCall ? 'Start AWS Pro call →' : 'Starting AWS Pro…';
+  $('startCall').disabled=blocked || (pro && starting && !canCall);
   document.querySelectorAll('.face').forEach(el=>el.disabled=blocked);
   $('keyStatus').textContent=s.saved ? 'Key saved ✓' : s.configured ? 'Key configured' : 'Add key';
   if(s.notice) $('studioError').textContent=s.notice;
@@ -107,10 +120,16 @@ async function refresh(){
     $('callInput').value=$('provider').value==='preview'?'keyboard':'mic';
     hints();count();show('maya',state.faces.includes('maya'));
     if(state.faces.includes('maya'))$('maya').querySelector('img').src='/assets/maya.png';
-    if(requestedFace){
-      $('provider').value=quickVoice||!(state.saved||state.configured)?'aws':'cartesia';
+    if(!requestedFace && state.live_pro){
+      $('provider').value='aws';
       $('callInput').value='mic';
-      $('callMode').value=quickVoice?'voice':'avatar';
+      $('callMode').value='pro';
+      toggleMode(true);
+    }
+    if(requestedFace){
+      $('provider').value=quickVoice||quickPro||!(state.saved||state.configured)?'aws':'cartesia';
+      $('callInput').value='mic';
+      $('callMode').value=quickVoice?'voice':quickPro?'pro':'avatar';
       toggleMode(true);
       if(state.faces.includes(requestedFace))selectFace(requestedFace);
       else $('studioError').textContent='This portrait is unavailable. Select another avatar.';
@@ -152,7 +171,8 @@ $('script').oninput=count;
 $('provider').onchange=()=>{$('callInput').value=$('provider').value==='preview'?'keyboard':'mic';hints();};
 document.querySelectorAll('.face').forEach(el=>el.onclick=()=>selectFace(el.dataset.face));
 async function worker(action){
-  $('studioError').textContent='';$('render').disabled=$('stop').disabled=true;
+  $('studioError').textContent='';
+  $('render').disabled=$('stop').disabled=$('stopLive').disabled=$('startCall').disabled=true;
   try{await api('worker/'+action,{});}
   catch(e){$('studioError').textContent=e.message;}
   await refresh();
@@ -184,7 +204,7 @@ $('sample').onclick=async()=>{
   await $('player').play().catch(()=>{});
 };
 $('render').onclick=()=>state.worker?speak(false):worker('start');
-$('stop').onclick=()=>worker('stop');
+$('stop').onclick=$('stopLive').onclick=()=>worker('stop');
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(Recognition){
   show('mic',true);
@@ -198,8 +218,10 @@ if(Recognition){
   };
 }
 const call=new LiveCall({getFace:()=>face, getName:()=>names[face],draw,clearMedia});
+$('callMode').addEventListener('change',draw);
 $('startCall').onclick=()=>{
   if($('provider').value==='cartesia'&&!state.saved&&!state.configured){settings();return;}
+  if($('callMode').value==='pro'&&!state.worker)return worker('start-live');
   call.start();
 };
 function toggleMode(enabled){

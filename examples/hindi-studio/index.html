@@ -31,6 +31,7 @@
   <div class="scene">
    <img id="portrait" src="/assets/asha.png" alt="Selected portrait">
    <video id="player" playsinline controls hidden></video>
+   <canvas id="proCanvas" hidden aria-label="Live AWS Pro avatar"></canvas>
    <span id="badge" class="badge">Asha · Hindi</span>
   </div>
   <div class="row under"><div id="faces"><button class="face selected" data-face="asha"><img alt="" src="/assets/asha.png">Asha</button>
@@ -54,7 +55,7 @@
    <div id="callSetup">
     <div class="row options">
      <label>Input<select id="callInput"><option value="mic">Microphone</option><option value="keyboard">Keyboard</option></select></label>
-     <label>Playback<select id="callMode"><option value="voice">Voice · fastest</option><option value="avatar">Live avatar</option></select></label>
+     <label>Playback<select id="callMode"><option value="voice">Voice · fastest</option><option value="avatar">Local avatar</option><option value="pro">AWS Pro · live</option></select></label>
     </div>
     <p class="fine" id="callHint"></p>
    </div>
@@ -81,7 +82,10 @@
     </div>
    </section>
    <p class="fine" id="privacy"></p>
-   <p class="fine" hidden id="gpuWarning">Your export GPU is active. Use Pro video to stop it.</p>
+   <div class="row worker" hidden id="gpuWarning">
+    <span class="fine" id="proStatus" role="status"></span>
+    <button id="stopLive" class="sub" hidden>Stop GPU</button>
+   </div>
   </section>
   <section id="exportPane" hidden>
   <div class="row"><label for="script">What should she say?</label><button id="mic" class="sub" hidden>◉ Dictate in Hindi</button></div>

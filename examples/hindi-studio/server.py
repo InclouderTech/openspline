@@ -151,7 +151,9 @@ async def live(ws: WebSocket):
 
     if not allowed():
         return await ws.close(code=4401)
-    await call_server.handle(ws, PORTRAITS, vault, sessions[sid][1], allowed)
+    if turn.locked() or (worker_task and not worker_task.done()):
+        return await ws.close(code=4410)
+    await call_server.handle(ws, PORTRAITS, vault, sessions[sid][1], allowed, gpu)
 
 
 @app.get("/api/state")
@@ -166,6 +168,8 @@ async def state(req: Request):
                 configured=bool(os.getenv("CARTESIA_API_KEY")),
                 faces=list(PORTRAITS), busy=busy, stage=gpu.stage,
                 worker=bool(current), notice=notice,
+                live_pro=bool(current and current.get("live")),
+                gpu_type=current.get("instance_type") if current else None,
                 block=gpu.progress.get("block", 0), total=gpu.progress.get("total", 0),
                 sample=SAMPLE.is_file(),
                 remaining=max(0, int(current["start"] + 1800 - time.time())) if current else 0)
@@ -238,7 +242,10 @@ async def change_worker(action):
     global notice
     async with worker_lock:
         try:
-            await asyncio.to_thread(gpu.start if action == "start" else gpu.stop)
+            if action == "stop":
+                await asyncio.to_thread(gpu.stop)
+            else:
+                await asyncio.to_thread(gpu.start, live=action == "start-live")
         except Exception as exc:
             notice = f"AWS could not {action} the worker ({type(exc).__name__}). Check the private cloud settings."
 
@@ -247,9 +254,9 @@ async def change_worker(action):
 async def worker(req: Request, action: str):
     global notice, worker_task
     owner(req)
-    if action not in ("start", "stop"):
+    if action not in ("start", "start-live", "stop"):
         raise HTTPException(404)
-    if turn.locked() or (worker_task and not worker_task.done()):
+    if call_server.call_lock.locked() or turn.locked() or (worker_task and not worker_task.done()):
         raise HTTPException(409, "Wait for the current operation to finish.")
     notice = ""
     worker_task = asyncio.create_task(change_worker(action))
@@ -272,7 +279,7 @@ async def speak(req: Request, data: Turn):
     if (data.face not in PORTRAITS or data.provider not in ("cartesia", "preview")
             or data.size not in (512, 640) or data.seed not in (0, 42, 123) or not data.text.strip()):
         raise HTTPException(400, "Select a portrait, voice and a short Hindi message.")
-    if turn.locked() or (worker_task and not worker_task.done()):
+    if call_server.call_lock.locked() or turn.locked() or (worker_task and not worker_task.done()):
         raise HTTPException(409, "A request is already running.")
     if not data.audio_only and (not gpu.current() or gpu.stage not in ("ready", "complete", "error")):
         raise HTTPException(409, "Start AWS Pro and wait for the GPU to be ready.")
@@ -308,4 +315,4 @@ async def speak(req: Request, data: Turn):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=PORT, access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=PORT, access_log=False, ws_per_message_deflate=False)

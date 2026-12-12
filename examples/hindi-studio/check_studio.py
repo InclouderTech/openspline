@@ -87,6 +87,8 @@ async def check(home):
         assert (await c.post("/api/speak", json={"text": "test"})).status_code == 409
         with tarfile.open(fileobj=io.BytesIO(cloud.package({})), mode="r:gz") as tar:
             assert "gpu/render.py" in tar.getnames()
+            assert "gpu/pro_live.py" in tar.getnames()
+            assert "requirements/cu128.txt" in tar.getnames()
             assert all(not name.endswith((".env", ".csv", ".sqlite3", "vault.py")) for name in tar.getnames())
         print("PASS · single owner, origin checks, session, encrypted key persistence/removal,"
               " simulated Hindi Cartesia requests, Pipecat audio, failure handling, GPU archive")
