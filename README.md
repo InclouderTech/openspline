@@ -15,6 +15,7 @@
 
 **Add a live face to any voice AI agent in five lines.** Turn a portrait and generated audio into synchronized video and speech on OpenSpline Cloud or your own GPU.
 
+**[Hindi Studio](examples/hindi-studio/)** adds a local sign-in, Pipecat, Cartesia Hindi speech and an on-demand AWS Pro video renderer to this fork.
 
 [Try Online (no GPU or installation needed)](https://dashboard.openspline.dev/explore)
 

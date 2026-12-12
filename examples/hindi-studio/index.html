@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>OpenSpline · Hindi Studio</title><link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">∿</span> OpenSpline <i></i> <span>Hindi Studio</span></div>
+ <div id="account" hidden><button class="sub" id="settings">Voice settings</button><button class="sub" id="logout">Sign out</button></div></header>
+<main hidden id="auth" class="layout login">
+ <div class="scene">
+   <img src="/assets/asha.png" alt="Asha, a fictional Indian avatar">
+   <div class="caption"><b lang="hi">नमस्ते, मैं आशा हूँ।</b><span>Asha &nbsp; / &nbsp; Hindi · India</span></div>
+ </div>
+ <section>
+  <div class="eyebrow">Pipecat &nbsp; / &nbsp; OpenSpline Pro</div>
+  <h1 id="greeting">Sign in</h1>
+  <p id="intro"></p>
+  <form id="login">
+   <label>Username<input autocomplete="username" required maxlength="64" id="username" placeholder="Your username"></label>
+   <label>Password<input type="password" required autocomplete="current-password" minlength="12" maxlength="256" id="password" placeholder="At least 12 characters"></label>
+   <p class="error" id="authError" role="alert"></p>
+   <button class="primary wide" id="submitLogin">Sign in →</button>
+  </form>
+  <p class="fine">This private studio runs on this computer. Your password unlocks your encrypted Cartesia key.</p>
+ </section>
+</main>
+
+<main hidden id="studio" class="layout">
+ <section class="left">
+  <div class="scene">
+   <img id="portrait" src="/assets/asha.png" alt="Selected portrait">
+   <video id="player" playsinline controls hidden></video>
+   <span id="badge" class="badge">Asha · Hindi</span>
+  </div>
+  <div class="row under"><div id="faces"><button class="face selected" data-face="asha"><img alt="" src="/assets/asha.png">Asha</button>
+   <button class="face" data-face="maya" id="maya" hidden><img alt="">Maya</button></div>
+   <a class="sub" download="hindi.mp4" id="download" hidden>Download MP4 ↓</a></div>
+  <audio id="audio" controls hidden></audio>
+  <button id="sample" class="sub" hidden>▷ Play Asha’s Pro sample · Edge Swara</button>
+ </section>
+ <section class="controls">
+  <div class="eyebrow">Hindi &nbsp; / &nbsp; हिन्दी</div>
+  <h1>Give Asha a voice</h1>
+  <div class="row">
+   <label>Voice<select id="provider"><option value="cartesia">Cartesia · Sonic 3.6</option><option value="preview">Preview · Edge Swara</option></select></label>
+   <button class="sub" id="keyStatus">Add key</button>
+  </div>
+  <div class="row"><label for="script">What should she say?</label><button id="mic" class="sub" hidden>◉ Dictate in Hindi</button></div>
+  <textarea id="script" lang="hi" maxlength="360" rows="4">नमस्ते, मैं आशा हूँ। आप मुझसे हिंदी में बात कर सकते हैं। आज मैं आपकी क्या मदद कर सकती हूँ?</textarea>
+  <div class="row"><span id="count" class="fine"></span><button class="sub" id="listen">▷ Listen first</button></div>
+  <p class="fine" id="providerHint"></p>
+  <div class="rule"></div>
+  <div class="row"><label>Pro resolution<select id="size"><option value="640">640 × 640</option><option value="512">512 × 512</option></select></label>
+  <label>Motion seed<select id="seed"><option>42</option><option>0</option><option>123</option></select></label></div>
+  <div class="row worker"><div><strong id="status">GPU offline</strong><div class="fine" id="timer">AWS Mumbai · g5.2xlarge</div></div><button id="stop" class="sub" hidden>Stop GPU</button></div>
+  <button id="render" class="primary wide">Start AWS Pro →</button>
+  <p class="fine" id="usage">AWS charges apply while running. Stops after 8 idle minutes or 30 minutes total. Each reply renders before playback.</p>
+  <p class="error" id="studioError" role="alert"></p>
+ </section>
+</main>
+<dialog id="vault">
+ <div class="row"><h2>Voice settings</h2><button id="close" class="sub" aria-label="Close">✕</button></div>
+ <p id="vaultNote"></p>
+ <form id="keys" autocomplete="off">
+  <label>Cartesia API key<input type="password" autocomplete="off" id="key" maxlength="512" placeholder="Paste your API key"></label>
+  <label>Voice ID · optional<input id="voice" maxlength="100" placeholder="Automatic Hindi voice"></label>
+  <p class="fine">Your key is encrypted in a local SQLite database. Only the synthesized audio and portrait go to AWS for rendering.</p>
+  <p role="alert" class="error" id="voiceError"></p>
+  <div class="row"><button class="primary" id="save">Save settings</button><button type="button" id="remove" class="sub">Remove key</button></div>
+ </form>
+</dialog>
+<p id="initial" role="status">Opening studio…</p>
+<script type="module" src="/assets/app.js"></script>
+</body></html>
