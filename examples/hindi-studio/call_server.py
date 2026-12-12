@@ -82,7 +82,10 @@ async def run(ws, opts, portraits, key, voice, allowed, gpu):
     async with contextlib.AsyncExitStack() as stack:
         await ws.send_json({"type": "loading", "text": "Connecting Pipecat…"})
         if opts.get("pro") is True:
-            avatar = await stack.enter_async_context(pro_video(ws, gpu, portraits[face]))
+            if opts.get("pixels") != 1:
+                raise speech.VoiceError("Refresh this page to use the sharper AWS Pro player.")
+            avatar = await stack.enter_async_context(
+                pro_video(ws, gpu, portraits[face], planar=opts.get("i420") is True))
         else:
             avatar = await stack.enter_async_context(local_video(ws, portraits[face])) if video else None
         model = await asyncio.to_thread(conversation.bedrock_client)

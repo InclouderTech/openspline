@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import secrets
+import struct
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -41,28 +42,46 @@ async def check(home):
     import server
     import conversation
     import speech
-    from pro_session import ProSession
+    import numpy as np
+    from gpu.pro_live import encode
+    from pro_session import LIVE_BLOCK, LIVE_SIZE, ProSession, pictures
 
     assert conversation.question_key("यह क्या है?") == conversation.question_key("यह क्या")
     assert conversation.question_key("क्या यह सही है?") != conversation.question_key("क्या यह गलत है?")
     output = []
 
     class Socket:
-        async def send_json(self, data):
+        async def send_bytes(self, data):
             output.append(data)
 
-    pro = ProSession(Socket(), server.gpu)
-    pro.size, pro.fps = 4800, 10
-    mock_frame = base64.b64encode(b"frame").decode()
-    with patch.object(pro, "exchange", return_value=[mock_frame]):
-        await pro.send_audio(bytes(2400), 24000)
-        assert not output
-        await pro.interrupt()
-        await pro.send_audio(b"\x01" * 6000, 24000)
-        assert len(output) == 1
-        await pro.end_turn()
-        assert len(output) == 2 and output[0]["type"] == "pro_frames"
-        assert b"".join(base64.b64decode(packet["audio"]) for packet in output) == b"\x01" * 6000
+    pattern = np.zeros((LIVE_BLOCK, LIVE_SIZE, LIVE_SIZE, 3), dtype=np.uint8)
+    pattern[:, :, 256:] = 210
+    video = encode(pattern, 7)
+    for planar in (True, False):
+        output.clear()
+        pro = ProSession(Socket(), server.gpu, planar)
+        pro.fps = 7
+        pro.size = 2 * round(LIVE_BLOCK * 24000 / pro.fps)
+        frames = pictures(video, planar)
+        assert len(frames) == 16 and LIVE_SIZE == 512
+        assert frames[0][0] < 32 and frames[0][-1 if not planar else 511] > 180
+        with patch.object(pro, "exchange", return_value=frames):
+            await pro.send_audio(bytes(2400), 24000)
+            assert not output
+            await pro.interrupt()
+            pcm = b"\x01" * (pro.size + 6000)
+            await pro.send_audio(pcm, 24000)
+            assert len(output) == 4
+            await pro.end_turn()
+            assert len(output) == 5
+            received = bytearray()
+            for packet in output:
+                width, fps, size = struct.unpack_from("<HHI", packet)
+                assert width == 512 and fps == 7
+                assert len(packet) == 8 + size + width**2 * (6 if planar else 16)
+                received.extend(packet[8:8+size])
+            assert received == pcm
+    print("PASS · 512px H.264 decode, I420 and RGBA playback packets, PCM alignment and interruption")
 
     key, password = secrets.token_urlsafe(30), secrets.token_urlsafe(20)
     unlock = server.vault.register("test", password)

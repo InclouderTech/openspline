@@ -7,7 +7,6 @@ from pathlib import Path
 
 import av
 import numpy as np
-from scipy.signal import resample_poly
 
 
 def encode(frames, fps):
@@ -42,7 +41,7 @@ class ProLive:
 
         self.close()
         engine = self.engine
-        size = job.get("size", 352)
+        size = job.get("size", 512)
         block = job.get("block", 16)
         if size not in (320, 352, 384, 416, 448, 512) or block not in (16, 20, 28):
             raise ValueError("Unsupported live profile")
@@ -64,7 +63,7 @@ class ProLive:
         if len(batch) != block:
             raise ValueError("Unexpected live frame count")
         # Leave time for compression, transfer and browser playback between blocks.
-        target = min(job.get("max_fps", 12), block / (duration * 1.08 + 0.45))
+        target = min(job.get("max_fps", 16), block / (duration * 1.06 + 0.55))
         self.fps = max((n for n in (25, 24, 22, 20, 18, 16, 15, 14, 12, 10, 9, 8, 7, 6, 5)
                         if n <= target), default=4)
         params["tgt_fps"] = self.fps
@@ -76,6 +75,8 @@ class ProLive:
                     width=size, seconds=duration)
 
     def chunk(self, job):
+        from scipy.signal import resample_poly
+
         if not self.active:
             raise RuntimeError("Start a session first")
         raw = base64.b64decode(job["audio"], validate=True)

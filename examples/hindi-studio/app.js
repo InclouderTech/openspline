@@ -56,12 +56,13 @@ function hints(){
 }
 function draw(){
   const s=state;
+  const gpuStage=s.worker&&s.stage==='off'?'booting':s.stage;
   const ready=['ready','complete','error'].includes(s.stage);
   const starting = s.worker || s.stage === 'launching';
   const blocked = rendering || !!s.busy || call.active;
   $('status').textContent = s.busy==='speech' ? 'Generating speech…' :
     s.stage==='rendering' && s.total ? 'Rendering · '+s.block+' of '+s.total+' blocks' :
-    s.busy==='render' ? 'Preparing portrait…' : stages[s.stage] || 'Connecting…';
+    s.busy==='render' ? 'Preparing portrait…' : stages[gpuStage] || 'Connecting…';
   const pro = $('callMode').value==='pro';
   const timer = 'AWS Mumbai · '+(s.gpu_type || (live && pro?'g6e.2xlarge':'g5.2xlarge')) +
     (s.worker ? ' · ≤ '+Math.ceil(s.remaining/60)+' min left' : '');
@@ -76,7 +77,7 @@ function draw(){
   $('stopLive').disabled=blocked;
   const incompatible=pro && s.worker && !s.live_pro;
   $('proStatus').textContent = (incompatible?'Stop the export GPU to switch to live.':
-    (stages[s.stage] || 'Connecting…'))+' · '+timer;
+    (stages[gpuStage] || 'Connecting…'))+' · '+timer;
   $('exportTab').disabled=$('liveTab').disabled=call.active || rendering;
   const canCall=s.live_pro && (ready || s.stage==='streaming');
   $('startCall').textContent = !pro ? 'Start call →' : !starting ? 'Start AWS Pro →' :
