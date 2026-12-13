@@ -35,7 +35,7 @@ async def test():
             (root/"access.sha256").write_text(hashlib.sha256(code.encode()).hexdigest())
             (root/"asha.png").write_bytes(b"portrait")
             settings = dict(ROOM_EXPIRES=str(int(time.time()+100)),BIND_IP="10.0.0.4",ADVERTISE_IP="192.0.2.42")
-            with patch.dict(sys.modules,local=types.SimpleNamespace(LocalCall=object),
+            with patch.dict(sys.modules,local=types.SimpleNamespace(LocalCall=types.SimpleNamespace),
                             session=types.SimpleNamespace(serve=serve)),patch.dict(os.environ,settings):
                 import runpy
                 app = runpy.run_path(str(root/"web.py"))["App"]()
@@ -46,6 +46,7 @@ async def test():
                 assert "Private call code" in await index.text()
                 assert (await client.get("/asha.png")).status==401
                 assert (await client.put("/call",headers=headers,json={})).status==401
+                assert (await client.post("/forget",headers=headers,json={})).status==401
                 assert (await client.post("/login",json={"code":code})).status==403
                 assert (await client.post("/login",headers=headers,json={"code":"wrong"})).status==401
                 result = await client.post("/login",headers=headers,json={"code":code})
@@ -55,6 +56,12 @@ async def test():
                 index = await client.get("/",headers=headers)
                 text = await index.text()
                 assert "Start live call" in text and '"onVm": true' in text and code not in text
+                assert "Cartesia · Sonic" in text and '"voiceSaved": false' in text
+                app.local.saved = (secrets.token_hex(26), "voice-test")
+                text = await (await client.get("/",headers=headers)).text()
+                assert '"voiceSaved": true' in text and app.local.saved[0] not in text
+                assert (await client.post("/forget",headers=headers,json={})).status==200
+                assert app.local.saved is None
                 assert "no-store" in index.headers["Cache-Control"]
                 assert (await (await client.get("/asha.png",headers=headers)).read())==b"portrait"
                 assert (await client.put("/call",headers=headers,json={})).status==400

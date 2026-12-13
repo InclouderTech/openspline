@@ -8,7 +8,7 @@ from deploy_private import Machine, DIR
 from probe_rtc import probe
 
 
-async def test(face, folder, model="quick"):
+async def test(face, folder, model="fast", *, cartesia=None):
     vm = Machine()
     host = vm.cfg["url"]
     async with aiohttp.ClientSession(headers={"Origin":host}) as client:
@@ -31,13 +31,16 @@ async def test(face, folder, model="quick"):
                 r.raise_for_status()
                 return await r.json()
         inputs = [Path(folder, f"prompt{i}.raw").read_bytes() for i in range(3)] if folder else None
-        await probe(face,model,"turbo",exchange=exchange,inputs=inputs)
+        if cartesia is not None:
+            await probe(face,model,"cartesia",exchange=exchange,inputs=[],cartesia=cartesia)
+        else:
+            await probe(face,model,"turbo",exchange=exchange,inputs=inputs)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--face",choices=["asha","maya"],default="asha")
-    parser.add_argument("--model",choices=["quick","fast","pro"],default="quick")
+    parser.add_argument("--model",choices=["quick","fast","pro"],default="fast")
     parser.add_argument("--inputs",help="Directory with three 16 kHz signed PCM test prompts. Otherwise use synthetic Polly inputs.")
     args=parser.parse_args()
     asyncio.run(test(args.face,args.inputs,args.model))

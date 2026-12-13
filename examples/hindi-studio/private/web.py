@@ -54,12 +54,14 @@ class App:
         for path, handler in [("/",self.page),("/asha.png",self.image),("/maya.png",self.image)]:
             self.routes.router.add_get(path, handler)
         self.routes.router.add_post("/login",self.login)
+        self.routes.router.add_post("/forget",self.forget)
         self.routes.router.add_put("/call",self.offer)
 
     async def page(self, request):
         if not signed_in(request):
             return web.Response(text=(HERE/"login.html").read_text(),content_type="text/html")
         config = dict(onVm=True, offer="/call", asha="/asha.png", maya="/maya.png",
+                      voiceSaved=bool(getattr(self.local,"saved",None)),
                       expires=LIMIT, idle=IDLE, liteOnly=bool(os.getenv("ONLY_LITE")))
         doc = (HERE/"room.html").read_text().replace("__ROOM_CONFIG__",json.dumps(config))
         return web.Response(text=doc,content_type="text/html")
@@ -85,6 +87,14 @@ class App:
                          max_age=max(0,int(LIMIT-time.time())) if LIMIT else 43200)
         self.last = now
         return reply
+
+    async def forget(self, request):
+        if not signed_in(request):
+            raise web.HTTPUnauthorized()
+        if self.task and not self.task.done():
+            raise web.HTTPConflict()
+        self.local.saved = None
+        return web.json_response({"ok":True})
 
     async def offer(self, request):
         if not signed_in(request):

@@ -25,6 +25,7 @@ class Playout:
         self.onset = False
         self.on_play = None
         self.idle = []
+        self.idle_start = None
 
     def clear(self):
         self.audio.clear()
@@ -61,8 +62,14 @@ class Playout:
     def picture(self, now):
         while self.video and self.video[0][0] <= now:
             self.frame = self.video.popleft()[1]
-        if not self.video and self.idle and now > self.last + 0.3:
-            return self.idle[int((now-self.origin)*self.fps) % len(self.idle)]
+            self.idle_start = None
+        if self.idle and now >= self.last and not self.video:
+            if self.idle_start is None:
+                # Resume listening at the nearest pose, without holding an open mouth.
+                target = self.frame[64:400:16,96:416:16].astype(np.int16)
+                errors = [np.abs(f[64:400:16,96:416:16] - target).mean() for f in self.idle]
+                self.idle_start = now - int(np.argmin(errors)) / self.fps
+            self.frame = self.idle[round((now-self.idle_start)*self.fps) % len(self.idle)]
         return self.frame
 
 
@@ -119,6 +126,7 @@ class GPU:
         self.writer = None
         self.prediction = None
         self.opening = False
+        self.lead = 0
 
     async def start(self, face, model):
         self.reader, self.writer = await asyncio.open_unix_connection("gpu.sock", limit=2**17)
@@ -128,9 +136,14 @@ class GPU:
         self.line.fps = self.fps = info["fps"]
         self.size = round(info["block"] * 24000 / self.fps) * 2
         self.count = info["block"]
-        still = await self.render(bytes(self.size))
+        # Allow 480 ms for the next block at 25 fps. Render the initial four
+        # frames as silent context instead of waiting for more spoken words.
+        if model == "fast" and self.count == 16 and self.fps == 25 and info["seconds"] < .38:
+            self.lead = 4
+        # Use successive generated frames for a longer, forward-only listening loop.
+        for _ in range(max(1, round(2.6*self.fps/self.count))):
+            self.line.idle.extend(await self.render(bytes(self.size)))
         self.opening = True
-        self.line.idle = [*still, *still[-2:0:-1]]
         return info
 
     async def render(self, pcm, *, opening=False):
@@ -143,33 +156,40 @@ class GPU:
             data = await asyncio.wait_for(self.reader.readexactly(n), 5)
             return np.frombuffer(data, np.uint8).reshape(self.count, 512, 512, 3)
 
+    def opening_size(self):
+        return self.size - self.lead * (self.size // self.count) if self.lead else self.size
+
     def prefetch(self, audio):
-        if len(audio)<self.size or self.lock.locked():
+        size = self.opening_size()
+        if len(audio)<size or self.lock.locked():
             return
-        pcm = audio[:self.size]
+        pcm = audio[:size].rjust(self.size, b"\x00")
         preview = asyncio.create_task(self.render(pcm, opening=True))
         preview.add_done_callback(lambda t: None if t.cancelled() else t.exception())
         self.prediction = (self.line.epoch, pcm, preview)
 
     async def flush(self):
         token = self.line.epoch
-        pcm = bytes(self.buf[:self.size])
-        del self.buf[:self.size]
+        skip = self.lead if self.opening else 0
+        size = self.opening_size() if skip else self.size
+        pcm = bytes(self.buf[:size])
+        del self.buf[:size]
+        render_audio = bytes(self.size-size) + pcm
         # Shield a GPU request until its reply is consumed, even on barge-in.
         predicted, self.prediction = self.prediction, None
-        if predicted and predicted[:2]==(token, pcm):
+        if predicted and predicted[:2]==(token, render_audio):
             frames = await asyncio.shield(predicted[2])
         else:
-            frames = await asyncio.shield(self.render(pcm, opening=self.opening))
+            frames = await asyncio.shield(self.render(render_audio, opening=self.opening))
         if token == self.line.epoch:
             self.opening = False
-            self.line.push(pcm, frames, self.fps)
+            self.line.push(pcm, frames[skip:], self.fps)
 
     async def send_audio(self, audio, sample_rate):
         if sample_rate != 24000:
             raise ValueError("Expected 24 kHz PCM")
         self.buf.extend(audio)
-        while len(self.buf) >= self.size:
+        while len(self.buf) >= (self.opening_size() if self.opening else self.size):
             await self.flush()
 
     async def end_turn(self):

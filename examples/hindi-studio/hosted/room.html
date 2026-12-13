@@ -25,6 +25,8 @@ button:disabled{opacity:.55;cursor:wait}button.primary{background:#006c5e;color:
 #transcript .user{margin-left:auto;background:#f1eee4}#send input{margin:0}#buttons{margin:10px 0}
 #msg{min-height:24px;color:#982e20}#profile{margin:14px 0;text-align:center}
 #latency{font-variant-numeric:tabular-nums;font-size:14px;color:#08685b}#key{font-size:16px}
+#remember{width:auto;margin:0 6px 0 0}#rememberLabel{display:block;margin:3px 0 10px}
+#forget{padding:5px 10px;margin:0 0 8px;font-size:13px}
 [hidden]{display:none!important}
 @media(max-width:780px){
  header{padding:12px 0 16px}header strong{font-size:17px}header small{text-align:right;max-width:45%}
@@ -53,6 +55,11 @@ button:disabled{opacity:.55;cursor:wait}button.primary{background:#006c5e;color:
    <label>Hindi voice<select id="provider"><option value="turbo">GPU speech · Kajal</option><option value="aws">AWS · Kajal</option><option value="cartesia">Cartesia</option></select></label>
   </div>
   <label hidden id="keyLabel">Cartesia key for this call<input type="password" autocomplete="off" id="key" maxlength="512"></label>
+  <div id="voiceSettings" hidden>
+   <label>Voice ID (optional)<input id="voiceId" autocomplete="off" placeholder="Choose a Hindi voice automatically" maxlength="100"></label>
+   <label id="rememberLabel"><input type="checkbox" id="remember">Keep the key in VM memory until the app restarts. Anyone with the call code can use it.</label>
+  </div>
+  <button id="forget" hidden>Forget saved Cartesia voice</button>
   <p class="fine">Choose Live for faster replies or Pro for more detail. You can speak while the avatar talks. Headphones help prevent echo.</p>
   <button class="primary" id="start">Start live call →</button>
  </div>
@@ -79,15 +86,33 @@ if(!cfg.maya)$('maya').remove();
 if(cfg.onVm){
  if(cfg.liteOnly)$('model').options[1].remove();
  $('model').add(new Option('Quick · 512','quick'),0);
- $('model').value='quick';
- $('setup').querySelector('p').textContent='Choose Quick for the shortest delay or Live for more facial detail. You can interrupt by speaking. Headphones help prevent echo.';
- $('provider').replaceChildren(new Option('Hindi · Priyamvada','turbo'));
- if(cfg.liteOnly)$('setup').querySelector('p').textContent='You can interrupt by speaking while the avatar talks. Headphones help prevent echo.';
- $('privacy').textContent='Audio, video and conversations are processed on this AWS machine. Cloudflare handles the page and connection setup. Use headphones for interruptions.';
+ $('model').value='fast';
+ $('model').selectedOptions[0].textContent='Live · Smooth 512';
+ if(!cfg.liteOnly)$('model').querySelector('[value=pro]').textContent='Pro · slower video';
+ $('setup').querySelector('p').textContent='Live gives smoother movement. Quick uses shorter chunks for faster replies. You can interrupt by speaking. Headphones help prevent echo.';
+ $('provider').replaceChildren(new Option('Cartesia · Sonic','cartesia'),new Option('Priyamvada · local','turbo'));
 }
 $('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];};
 $('face').onchange();
-$('provider').onchange=()=>show('keyLabel',$('provider').value==='cartesia');
+$('provider').onchange=()=>{
+ const enter=$('provider').value==='cartesia';
+ show('keyLabel',enter);show('voiceSettings',enter&&cfg.onVm);
+ if(!enter)$('key').value='';
+ if(cfg.onVm)text('privacy','The mic and assistant run on the AWS VM. '+($('provider').value==='turbo'?'Speech synthesis runs there too.':'Cartesia receives the reply text for speech synthesis. ')+ ' Cloudflare handles the page and call setup.');
+};
+function savedVoice(saved){
+ cfg.voiceSaved=saved;
+ $('provider').querySelector('[value=saved]')?.remove();
+ if(saved)$('provider').add(new Option('Cartesia · saved','saved'),0);
+ $('provider').value=saved?'saved':'cartesia';
+ show('forget',saved);$('provider').onchange();
+}
+if(cfg.onVm)savedVoice(cfg.voiceSaved);
+$('forget').onclick=async()=>{
+ const r=await fetch('/forget',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>null);
+ if(r?.ok){savedVoice(false);$('remember').checked=false;text('msg','');}
+ else text('msg','End the active call and retry, or refresh to sign in again.');
+};
 let current=null;
 function closeCall(c,why=''){
  if(current!==c)return;
@@ -107,7 +132,13 @@ function event(c,m){
  const listening=()=>state(c.mic?(c.muted?'Mic muted':'Listening…'):'Ready for a question');
  switch(m.type){
  case 'loading':state(m.text);break;
- case 'profile':text('profile',m.gpu+' · 512 × 512 · '+m.fps+' generated fps');break;
+ case 'profile':
+    c.profile=m.gpu+' · 512 × 512';c.rate=m.fps+' fps target';
+    text('profile',c.profile+' · '+c.rate);break;
+ case 'voice':
+    c.voiceName=m.name;text('profile',c.profile+' · '+c.rate+' · '+c.voiceName);
+    if(m.saved)savedVoice(true);
+    break;
  case 'ready':
     clearTimeout(c.timer);c.ready=true;listening();['submit','cut','mute'].forEach(k=>$(k).disabled=false);break;
  case 'interrupt':
@@ -169,6 +200,20 @@ async function start(){
      stream.addTrack(track);
      if(track.kind==='audio')monitor(c,stream);
      if(track.kind==='video'){
+       if(video.requestVideoFrameCallback){
+         let before,frames;
+         const measure=(now,info)=>{
+           if(current!==c)return;
+           if(!before){before=now;frames=info.presentedFrames;}
+           if(c.profile&&now-before>=2000){
+             const fps=Math.round(1000*(info.presentedFrames-frames)/(now-before));
+             text('profile',c.profile+' · '+fps+' fps received'+(c.voiceName?' · '+c.voiceName:''));
+             before=now;frames=info.presentedFrames;
+           }
+           video.requestVideoFrameCallback(measure);
+         };
+         video.requestVideoFrameCallback(measure);
+       }
        const reveal=()=>{if(current===c){show('video',true);show('portrait',false);}};
        track.onunmute=reveal;
        video.onloadeddata=reveal;
@@ -182,7 +227,9 @@ async function start(){
    const dc=c.dc=pc.createDataChannel('studio');
    dc.onopen=()=>{
       state('Warming up the avatar…');
-      dc.send(JSON.stringify({type:'start',mic,provider,key:provider==='cartesia'?$('key').value.trim():''}));
+      dc.send(JSON.stringify({type:'start',mic,provider:provider==='saved'?'cartesia':provider,
+          useSaved:provider==='saved',key:provider==='cartesia'?$('key').value.trim():'',
+          voice:provider==='cartesia'?$('voiceId').value.trim():'',remember:provider==='cartesia'&&$('remember').checked}));
       $('key').value='';
    };
    dc.onmessage=e=>{if(current===c)event(c,JSON.parse(e.data));};

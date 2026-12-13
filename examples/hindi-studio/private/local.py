@@ -1,15 +1,16 @@
-"""Local backends for the Hindi Pipecat graph. No provider keys or internet calls."""
+"""VM-hosted Hindi Pipecat graph with optional Cartesia synthesis."""
 import asyncio
 import json
 import socket
+from contextlib import AsyncExitStack
 from pathlib import Path
 
+import aiohttp
 import av
 import numpy as np
-from piper import PiperVoice
-from piper.config import SynthesisConfig
 
 import conversation
+import speech
 from recognizer import HindiGPU
 
 
@@ -33,6 +34,9 @@ class Language:
 
 class Voice:
     def __init__(self):
+        from piper import PiperVoice
+        from piper.config import SynthesisConfig
+
         path = next(Path("models/voice").rglob("hi_IN-priyamvada-medium.onnx"))
         self.engine = PiperVoice.load(str(path))
         self.config = SynthesisConfig(length_scale=0.98)
@@ -85,18 +89,73 @@ class Voice:
             yield part
 
 
+class CartesiaVoice:
+    """Only completed replies go to Sonic. No mic stream or speculative drafts."""
+
+    def __init__(self, http, voice, on_audio):
+        self.http, self.voice, self.on_audio = http, voice, on_audio
+        self.continuity = {}
+
+    async def speak_local(self, text, draft=None):
+        try:
+            async for chunk in conversation.sonic(self.http, text, self.voice, continuity=self.continuity):
+                if self.on_audio:
+                    self.on_audio()
+                    self.on_audio = None
+                yield chunk
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise speech.VoiceError("Cartesia is unreachable. Reconnect or choose Priyamvada.") from exc
+
+
 class LocalCall:
+    saved = None
+
     def __init__(self):
         self.voice = Voice()
-        self.model = Language()
         list(self.voice.pcm("नमस्ते।",24000))
 
-    async def __call__(self, transport, avatar, options, connected):
-        stt = await HindiGPU.open(streaming=True) if options["mic"] else None
+    async def select_voice(self, stack, options, transport):
+        provider = options.get("provider", "turbo")
+        key = options.pop("key", "")
+        if provider == "turbo":
+            transport.emit(type="voice", name="Priyamvada")
+            return self.voice
+        if provider != "cartesia":
+            raise speech.VoiceError("Choose Cartesia or Priyamvada for this call.")
+        voice = options.get("voice", "")
+        saved = options.get("useSaved") is True
+        if saved:
+            if not self.saved:
+                raise speech.VoiceError("The saved voice expired. Reconnect your Cartesia key.")
+            key, voice = self.saved
+        if (not isinstance(key, str) or not 10 <= len(key) <= 512 or not key.isascii()
+                or not key.isprintable() or " " in key or not isinstance(voice, str)):
+            raise speech.VoiceError("Check your Cartesia key and voice ID.")
+        http = await stack.enter_async_context(aiohttp.ClientSession(
+            headers={"Cartesia-Version": speech.VERSION, "Authorization": "Bearer " + key},
+            timeout=aiohttp.ClientTimeout(total=20, connect=6)))
         try:
-            call = conversation.Conversation(transport, "आशा" if options["face"]=="asha" else "माया",
-                                              avatar, None, None, self.model, stt, self.voice)
-            await call.run(connected)
-        finally:
+            voice = await speech.choose_voice(http, voice)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise speech.VoiceError("Could not reach Cartesia. Check the connection and retry.") from exc
+        transport.emit(type="voice", name="Cartesia · connecting")
+
+        def verified():
+            if not saved and options.get("remember") is True:
+                self.saved = (key, voice)
+            transport.emit(type="voice", name="Cartesia Sonic 3.6", saved=self.saved is not None)
+
+        return CartesiaVoice(http, voice, verified)
+
+    async def __call__(self, transport, avatar, options, connected):
+        async with AsyncExitStack() as stack:
+            voice = await self.select_voice(stack, options, transport)
+            model = Language()
+            # Give Sonic a longer first phrase and preserve its prosody via SSE history.
+            model.first_words = 2 if voice is self.voice else 5
+            stt = await HindiGPU.open(streaming=True) if options["mic"] else None
             if stt:
-                await stt.close()
+                stack.push_async_callback(stt.close)
+            call = conversation.Conversation(transport, "आशा" if options["face"]=="asha" else "माया",
+                                              avatar, None, None, model, stt, voice)
+            await call.run(connected)

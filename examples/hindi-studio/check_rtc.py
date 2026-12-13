@@ -123,6 +123,25 @@ async def media():
     changed = bytes(len(pcm))
     await gpu.send_audio(changed,24000)
     assert calls==[pcm,pcm,changed] and not line.audio[-1][1].any()
+    await gpu.interrupt()
+    gpu.count, gpu.size, gpu.lead = 16, 2*len(pcm), 4
+    chunk = (pcm*2)[:gpu.opening_size()]
+    rendered = np.arange(16).reshape(16,1,1,1)
+
+    async def aligned(data, *, opening=False):
+        assert opening and data == bytes(len(pcm)//2) + chunk
+        return rendered
+
+    gpu.render = aligned
+    gpu.prefetch(chunk)
+    await gpu.send_audio(chunk, 24000)
+    assert len(line.video)==12 and line.video[0][1].item()==4
+    assert line.audio[0][1].tobytes()==chunk
+    assert abs(line.last-line.video[0][0]-.48)<.0001
+    await gpu.interrupt()
+    line.idle = [frames[0],frames[0]*2,frames[0]*3]
+    line.frame = line.idle[1]
+    assert line.picture(line.origin)[0,0,0]==2 and line.picture(line.origin+.04)[0,0,0]==3
 
 
 if __name__ == "__main__":

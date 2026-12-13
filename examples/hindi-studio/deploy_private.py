@@ -208,6 +208,13 @@ exit 1
         if self.cfg.get("endpoint"):
             import shutil
             import shlex
+            # Maintenance access after the provisioning key has been removed.
+            if self.cfg.get("sealed"):
+                result = self.session.client("ec2-instance-connect").send_ssh_public_key(
+                    InstanceId=self.cfg["gpu"], InstanceOSUser="ubuntu", AvailabilityZone=self.cfg["zone"],
+                    SSHPublicKey=" ".join((DIR/"setup.pub").read_text().split()[:2]))
+                if not result.get("Success"):
+                    raise RuntimeError("Unable to authorize the temporary maintenance key")
             cli=shutil.which("aws") or str(DIR/"aws/dist/aws")
             credentials=self.session.get_credentials().get_frozen_credentials()
             env.update(AWS_ACCESS_KEY_ID=credentials.access_key,AWS_SECRET_ACCESS_KEY=credentials.secret_key,

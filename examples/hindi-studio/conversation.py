@@ -111,6 +111,7 @@ class Reply:
                 inferenceConfig={"maxTokens": 160, "temperature": 0.35})
             pending = ""
             first_phrase = getattr(model, "stream_phrases", False)
+            first_words = getattr(model, "first_words", 2)
             with contextlib.closing(result["stream"]) as stream:
                 for event in stream:
                     if self.cancelled:
@@ -121,7 +122,7 @@ class Reply:
                     if self.first is None:
                         self.first = time.monotonic()
                     pending += delta
-                    if (first_phrase and pending[-1:].isspace() and len(pending.split()) >= 2 and len(pending.strip()) >= 7
+                    if (first_phrase and pending[-1:].isspace() and len(pending.split()) >= first_words and len(pending.strip()) >= 7
                             or getattr(model,"stream_phrases",False) and pending[-1:].isspace() and len(pending.split()) >= 6
                             or len(pending.strip()) > 3 and re.search(r"[।!?]\s*$", pending)
                             or len(pending) >= 32 and re.search(r"[,，:]\s*$", pending)):
@@ -135,13 +136,17 @@ class Reply:
             put(False)
 
 
-async def sonic(http, text, voice):
+async def sonic(http, text, voice, *, continuity=None):
     """Forward the first SSE audio chunk as soon as Cartesia returns it."""
     payload = dict(model_id="sonic-3.6", transcript=text, voice=voice, language="hi",
                    output_format=dict(container="raw", encoding="pcm_s16le", sample_rate=24000))
+    if continuity is not None:
+        payload["include_history"] = True
+        if token := continuity.pop("history", None):
+            payload["history"] = token
     async with http.post(speech.API + "/tts/sse", json=payload, allow_redirects=False) as response:
         if response.status != 200:
-            raise speech.VoiceError(f"Cartesia speech returned HTTP {response.status}. Check Voice settings.")
+            raise speech.VoiceError(f"Cartesia returned HTTP {response.status}. Check the key, credits and voice ID.")
         tail = b""
         async for line in response.content:
             if not line.startswith(b"data:"):
@@ -158,7 +163,9 @@ async def sonic(http, text, voice):
                 tail = raw[even:]
                 if even:
                     yield raw[:even]
-            if obj.get("done"):
+            if obj.get("done") or obj.get("type") == "done":
+                if continuity is not None and obj.get("history"):
+                    continuity["history"] = obj["history"]
                 break
 
 
@@ -237,7 +244,7 @@ class HindiAgent(Stage):
             call.pending = [message("user", frame.text), message("assistant", " ".join(parts))]
             await self.emit(TTSStoppedFrame(), seq)
         except Exception:
-            await call.fail_turn(seq, "AWS Nova could not answer. Check Bedrock access and try again.")
+            await call.fail_turn(seq, "The assistant could not answer. Please try again.")
 
 
 class HindiVoice(Stage):

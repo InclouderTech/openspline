@@ -26,11 +26,11 @@ class Realtime(ProLive):
         if face not in ("asha", "maya") or not portrait.is_file():
             raise ValueError("Invalid portrait")
         self.close()
-        self.quick = quick
+        self.rest_motion = None
         # Lite and Pro share upstream module globals. Restore the model's own
         # stride before preparing a portrait, keeping both at native resolution.
         image = base64.b64encode(portrait.read_bytes()).decode()
-        for block in ((8, 12, 16) if self.quality == "low" else (16,)):
+        for block in ((8, 12, 16) if quick else (16,)):
             try:
                 opts = self.setup(dict(face=image, size=512, block=block, max_fps=25, local=True))
             except (RuntimeError, ValueError) as exc:
@@ -48,17 +48,16 @@ class Realtime(ProLive):
 
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         x = resample_poly(audio, 2, 3)[:self.samples]
-        self.history = np.concatenate((self.history[self.samples:], np.pad(x, (0, self.samples-len(x)))))
         pipeline = self.engine.pipeline
-        steps = pipeline.timesteps
-        try:
-            # Use the model's [1000, 500, 0] schedule for the opening block only.
-            # Idle and subsequent speech frames retain the four-step schedule.
-            if self.quick and opening and len(steps)==5:
-                pipeline.timesteps = steps[::2]
-            return self.engine.infer(self.history).tobytes()
-        finally:
-            pipeline.timesteps = steps
+        if opening:
+            # A cancelled draft or barge-in must not influence the next face.
+            if self.rest_motion is None:
+                self.rest_motion = pipeline.latent_motion_frames.clone()
+            pipeline.latent_motion_frames = self.rest_motion.clone()
+            self.history.fill(0)
+        self.history = np.concatenate((self.history[self.samples:], np.pad(x, (0, self.samples-len(x)))))
+        # Keep all four denoising passes, including the first visible syllable.
+        return self.engine.infer(self.history).tobytes()
 
 
 def run():

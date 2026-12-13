@@ -12,7 +12,8 @@ import urllib.request
 from pathlib import Path
 
 import aiohttp
-from aiortc import RTCBundlePolicy, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCBundlePolicy, RTCConfiguration, RTCPeerConnection, RTCRtpSender, RTCSessionDescription
+from aiortc.codecs import h264, vpx
 import aioice.ice
 
 import aws_speech
@@ -21,6 +22,11 @@ import conversation
 import speech
 from recognizer import HindiGPU, IsolatedTranscribe
 from media import AudioOut, GPU, Playout, Transport, VideoOut
+
+# Start with enough bandwidth for a moving 512px face. Congestion feedback
+# can still reduce the rate on links that cannot sustain it.
+h264.DEFAULT_BITRATE = min(2400000, h264.MAX_BITRATE)
+vpx.DEFAULT_BITRATE = min(1500000, vpx.MAX_BITRATE)
 
 
 def ec2_address(name):
@@ -160,7 +166,10 @@ async def serve(offer, local, public, cfg, put, *, handler=talk):
             done.set()
 
     pc.addTrack(AudioOut(line))
-    pc.addTrack(VideoOut(line))
+    sender = pc.addTrack(VideoOut(line))
+    video = next(t for t in pc.getTransceivers() if t.sender is sender)
+    codecs = RTCRtpSender.getCapabilities("video").codecs
+    video.setCodecPreferences(sorted(codecs, key=lambda c: c.mimeType.lower() != "video/h264"))
     try:
         sdp = await answer(pc, offer["sdp"], local, public, cfg["port"])
         await put("answer", dict(id=jid, sdp=sdp))

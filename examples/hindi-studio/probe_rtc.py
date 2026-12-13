@@ -52,7 +52,7 @@ def synthesize():
             yield result["AudioStream"].read()
 
 
-async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
+async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cartesia=None):
     room = Room() if exchange is None else None
     if room and json.loads(room.read("status") or "{}").get("stage") != "ready":
         raise SystemExit("Wait for the room to be ready and close other calls.")
@@ -64,11 +64,12 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
     control = pc.createDataChannel("studio")
     ready, audible, started = asyncio.Event(), asyncio.Event(), asyncio.Event()
     events, tasks, video = [], [], []
+    failures, verified = [], []
     last_sound = first_sound = 0.0
 
     @control.on("open")
     def opened():
-        control.send(json.dumps(dict(type="start", provider=provider, mic=True)))
+        control.send(json.dumps(dict(type="start", provider=provider, mic=cartesia is None, **(cartesia or {}))))
 
     @control.on("message")
     def receive(raw):
@@ -79,6 +80,12 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
             ready.set()
         if kind == "playout":
             started.set()
+        if kind == "voice" and data.get("saved") and data["name"].startswith("Cartesia"):
+            verified.append(True)
+        if kind in ("error", "turn_error"):
+            failures.append(kind)
+            ready.set()
+            audible.set()
         if kind in ("playout", "profile", "question", "answer", "audio_start", "error", "turn_error"):
             print(data, flush=True)
 
@@ -121,6 +128,15 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
                 raise TimeoutError("No SDP answer")
         await pc.setRemoteDescription(RTCSessionDescription(payload["sdp"], "answer"))
         await asyncio.wait_for(ready.wait(), 65)
+        if failures:
+            raise RuntimeError("The session could not start")
+        if cartesia is not None:
+            control.send(json.dumps(dict(type="text", text="आपका नाम क्या है?")))
+            await asyncio.wait_for(audible.wait(), 25)
+            if failures or not verified:
+                raise RuntimeError("No verified Cartesia audio")
+            await asyncio.sleep(2)
+            print("Verified Cartesia audio and in-memory key on the VM.")
         for i, pcm in enumerate(prompts):
             audible.clear()
             started.clear()
@@ -135,6 +151,8 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
                 else:
                     print("Could not verify overlapping speech")
             await asyncio.wait_for(audible.wait(), 18)
+            if failures:
+                raise RuntimeError("The turn failed")
             await asyncio.sleep(.45 if i == 0 else 3.0)
             print("Last input to first received audio (ms)", round(1000*(first_sound-mic.last)),
                   "video frames received", sum(t > t0 for t in video), flush=True)
