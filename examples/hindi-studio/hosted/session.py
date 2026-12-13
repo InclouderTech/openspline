@@ -102,7 +102,7 @@ async def talk(transport, avatar, opts, connected):
         await call.run(connected)
 
 
-async def serve(offer, local, public, cfg, put):
+async def serve(offer, local, public, cfg, put, *, handler=talk):
     face, model = offer["face"], offer["model"]
     if face not in ("asha", "maya") or model not in ("fast", "pro"):
         return
@@ -167,7 +167,7 @@ async def serve(offer, local, public, cfg, put):
         profile = await avatar.start(face, model)
         transport.emit(type="profile", **profile)
         await put("status", dict(stage="calling", **profile))
-        talk_task = asyncio.create_task(talk(transport, avatar, opts, lambda: not done.is_set()))
+        talk_task = asyncio.create_task(handler(transport, avatar, opts, lambda: not done.is_set()))
         closed = asyncio.create_task(done.wait())
         try:
             await asyncio.wait((talk_task, closed), return_when=asyncio.FIRST_COMPLETED)

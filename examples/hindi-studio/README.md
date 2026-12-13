@@ -4,7 +4,24 @@ Talk to Asha or Maya in Hindi. For live audio and video, use the temporary AWS W
 
 <img src="asha.png" width="260" alt="Asha, the fictional Hindi Studio avatar">
 
-## AWS WebRTC room
+## Single-VM call with a public test address
+
+The separate `deploy_private.py` launcher puts the page, authentication, WebRTC signaling, Pipecat and all conversation models on one GPU VM. The application does not use S3. A temporary [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) terminates HTTPS for the UI and setup. Cloudflare can see the web requests, including sign-in and connection metadata. WebRTC media flows directly to the VM over UDP 41533. Both network paths cross the public internet. This is a temporary single-user demo.
+
+The local backends are Whisper large-v3-turbo, Qwen3-4B-Instruct-2507, Piper Hindi Priyamvada and OpenSpline. This profile uses no Cartesia, Polly or Bedrock keys. Check the [voice model card](https://huggingface.co/rhasspy/piper-voices/blob/main/hi/hi_IN/priyamvada/medium/MODEL_CARD) and all model licenses before commercial use. Only Lite is enabled on 24 GB GPUs. One static access code protects an expiring room. Keep it private. The browser gets a secure HTTP-only session cookie. There is no persistent conversation database in this mode.
+
+For a paid deployment on Linux or WSL, configure the AWS settings below and set `STUDIO_MAYA` to the second portrait. The new launcher also requires AWS access to encrypted gp3 volumes, snapshots and EC2 security groups, a local OpenSSH client, and access to the public software sources. The optional EC2 Instance Connect Endpoint requires AWS CLI v2 and network permissions. Set `STUDIO_PRIVATE_AZ` to an available zone before starting. Use an isolated `STUDIO_HOME` per test. It contains the temporary VM state under `vm/`.
+
+For one command that installs the public dependencies directly on a fresh GPU, run `python deploy_private.py start`. It prints the test URL, closes the setup port and stays open for cleanup. The code is in `vm/code` inside the configured home directory. An optional `--code-file` argument also writes a copy to the path you choose.
+
+To prepare the software on a separate CPU machine first, follow these steps.
+
+1. Run `python deploy_private.py build` to prepare the runtime on a disposable CPU machine. Wait until the builder terminates and the encrypted model disk is available. The builder downloads public packages and model weights. It has no inbound rules.
+2. Run `python deploy_private.py launch`. The GPU uses the model disk in the same availability zone and a new encrypted system disk. Setup initially permits key-based SSH only from the detected public IPv4 address. For a network that blocks SSH, run `python deploy_private.py endpoint` to use EC2 Instance Connect instead. The launcher pins the SSH host key reported by the EC2 console.
+3. Run `python deploy_private.py deploy`, then `python deploy_private.py tunnel`. Open the printed HTTPS address and enter the code from `vm/code` inside the configured home directory. Allow microphone access on the call page. Test audio and interruptions with headphones. Run `python check_vm.py` for offline HTTP checks. For an active GPU test, `python probe_vm.py --inputs FOLDER` takes three local signed 16-bit mono 16 kHz PCM files named `prompt0.raw` through `prompt2.raw`. Omitting this flag uses Polly to generate synthetic prompts on the client.
+4. Once the call works, run `python deploy_private.py seal` to remove setup access and make the model disk delete on termination. Run `python deploy_private.py watch` to clean up the other temporary resources. The GPU has a 45-minute boot timer and a 15-minute idle limit. The URL expires with the VM. To stop early, run `python deploy_private.py stop`. After failed launches, use the same stop command to clean up the temporary disks and security group. Provisioning, storage, traffic and inference have AWS costs.
+
+## AWS WebRTC room with S3 signaling
 
 For a single temporary cloud call use `deploy_rtc.py`. The browser connects directly to one EC2 instance running Pipecat, speech clients and the OpenSpline engine. Microphone, return audio, video and interruption events use WebRTC. A private S3 bucket serves the signed HTTPS invitation and exchanges the offer and answer when joining. No turn audio or generated frames pass through the bucket. After setup, the laptop running the deployment script is outside the conversation path.
 

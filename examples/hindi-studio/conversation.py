@@ -94,6 +94,7 @@ class Reply:
                 messages=history + [message("user", self.text)],
                 inferenceConfig={"maxTokens": 160, "temperature": 0.35})
             pending = ""
+            first_phrase = getattr(model, "stream_phrases", False)
             with contextlib.closing(result["stream"]) as stream:
                 for event in stream:
                     if self.cancelled:
@@ -104,9 +105,11 @@ class Reply:
                     if self.first is None:
                         self.first = time.monotonic()
                     pending += delta
-                    if (len(pending.strip()) > 3 and re.search(r"[।!?]\s*$", pending)
+                    if (first_phrase and pending[-1:].isspace() and len(pending.split()) >= 3 and len(pending.strip()) >= 10
+                            or len(pending.strip()) > 3 and re.search(r"[।!?]\s*$", pending)
                             or len(pending) >= 32 and re.search(r"[,，:]\s*$", pending)):
                         put(pending.strip())
+                        first_phrase = False
                         pending = ""
                 if pending.strip():
                     put(pending.strip())
@@ -229,7 +232,9 @@ class HindiVoice(Stage):
         if call.seq != seq:
             return
         try:
-            if call.polly:
+            if hasattr(call.polly, "speak_local"):
+                stream = call.polly.speak_local(frame.text)
+            elif call.polly:
                 stream = aws_speech.polly_audio(call.polly, frame.text)
             elif call.cartesia:
                 stream = sonic(call.http, frame.text, call.voice)

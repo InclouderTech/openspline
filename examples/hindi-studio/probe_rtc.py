@@ -52,11 +52,11 @@ def synthesize():
             yield result["AudioStream"].read()
 
 
-async def probe(face, model, provider="aws"):
-    room = Room()
-    if json.loads(room.read("status") or "{}").get("stage") != "ready":
+async def probe(face, model, provider="aws", *, exchange=None, inputs=None):
+    room = Room() if exchange is None else None
+    if room and json.loads(room.read("status") or "{}").get("stage") != "ready":
         raise SystemExit("Wait for the room to be ready and close other calls.")
-    prompts = list(synthesize())
+    prompts = list(synthesize()) if inputs is None else inputs
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[], bundlePolicy=RTCBundlePolicy.MAX_BUNDLE))
     mic = Microphone()
     pc.addTrack(mic)
@@ -105,16 +105,20 @@ async def probe(face, model, provider="aws"):
 
     try:
         await pc.setLocalDescription(await pc.createOffer())
-        offer = dict(face=face, model=model, sdp=pc.localDescription.sdp, id=uuid.uuid4().hex,
-                     auth=(ROOM / "auth").read_text())
-        room.s3.put_object(Bucket=room.current()["bucket"], Key="offer", Body=json.dumps(offer).encode())
-        for _ in range(70):
-            payload = json.loads(room.read("answer") or "{}")
-            if payload.get("id") == offer["id"]:
-                break
-            await asyncio.sleep(.25)
+        offer = dict(face=face, model=model, sdp=pc.localDescription.sdp, id=uuid.uuid4().hex)
+        if exchange is not None:
+            payload = await exchange(offer)
+            assert payload.get("id")==offer["id"]
         else:
-            raise TimeoutError("No SDP answer")
+            offer["auth"] = (ROOM / "auth").read_text()
+            room.s3.put_object(Bucket=room.current()["bucket"], Key="offer", Body=json.dumps(offer).encode())
+            for _ in range(70):
+                payload = json.loads(room.read("answer") or "{}")
+                if payload.get("id") == offer["id"]:
+                    break
+                await asyncio.sleep(.25)
+            else:
+                raise TimeoutError("No SDP answer")
         await pc.setRemoteDescription(RTCSessionDescription(payload["sdp"], "answer"))
         await asyncio.wait_for(ready.wait(), 65)
         for i, pcm in enumerate(prompts):

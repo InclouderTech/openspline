@@ -36,7 +36,7 @@ class Realtime(ProLive):
                 if block == 16:
                     raise
                 continue
-            if opts["fps"] == 25:
+            if opts["fps"] == 25 or (os.getenv("ONLY_LITE") and opts["fps"] >= 16):
                 break
         return opts
 

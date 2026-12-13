@@ -76,6 +76,12 @@ if(location.search)history.replaceState(null,'',location.pathname);
 const $=id=>document.getElementById(id),show=(id,on)=>$(id).hidden=!on,text=(id,s)=>$(id).textContent=s;
 const state=s=>text('state',s);
 if(!cfg.maya)$('maya').remove();
+if(cfg.onVm){
+ if(cfg.liteOnly)$('model').options[1].remove();
+ $('provider').replaceChildren(new Option('Hindi · Priyamvada','turbo'));
+ if(cfg.liteOnly)$('setup').querySelector('p').textContent='You can interrupt by speaking while the avatar talks. Headphones help prevent echo.';
+ $('privacy').textContent='Audio, video and conversations are processed on this AWS machine. Cloudflare handles the page and connection setup. Use headphones for interruptions.';
+}
 $('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];};
 $('face').onchange();
 $('provider').onchange=()=>show('keyLabel',$('provider').value==='cartesia');
@@ -178,7 +184,14 @@ async function start(){
    c.timer=setTimeout(()=>closeCall(c,'Could not establish WebRTC. Check UDP access or try a different network.'),65000);
    await pc.setLocalDescription(await pc.createOffer());
    const id=crypto.randomUUID().replaceAll('-','');
-   const r=await fetch(cfg.offer,{method:'PUT',body:JSON.stringify({id,auth:cfg.auth,sdp:pc.localDescription.sdp,face:$('face').value,model:$('model').value}),referrerPolicy:'no-referrer'});
+   const r=await fetch(cfg.offer,{method:'PUT',headers:cfg.onVm?{'Content-Type':'application/json'}:{},body:JSON.stringify({id,auth:cfg.auth,sdp:pc.localDescription.sdp,face:$('face').value,model:$('model').value}),referrerPolicy:'no-referrer'});
+   if(cfg.onVm){
+     if(r.status===401){location.reload();return;}
+     if(!r.ok){closeCall(c,r.status===409?'Another call is active. End it before reconnecting.':'The VM is starting. Retry in a moment.');return;}
+     const answer=await r.json();
+     if(current===c&&answer.id===id)await pc.setRemoteDescription({type:'answer',sdp:answer.sdp});
+     return;
+   }
    if(!r.ok)throw Error('invitation');
    for(let i=0;i<70&&current===c;i++){
      const response=await fetch(cfg.answer,{cache:'no-store',referrerPolicy:'no-referrer'});
@@ -201,7 +214,7 @@ addEventListener('pagehide',()=>{if(current)closeCall(current);});
 function tick(){
  const seconds=Math.floor(cfg.expires-Date.now()/1000);
  $('start').disabled=seconds<1;
- text('expiry',seconds>0?'Session limit · '+Math.ceil(seconds/60)+' min remaining. The GPU shuts down after 8 minutes without a call.':'This invitation has expired.');
+ text('expiry',seconds>0?'Session limit · '+Math.ceil(seconds/60)+' min remaining. The GPU shuts down after '+(cfg.idle||8)+' minutes without a call.':'This invitation has expired.');
  if(seconds<1&&current)closeCall(current,'This invitation has expired.');
 }
 tick();setInterval(tick,1000);

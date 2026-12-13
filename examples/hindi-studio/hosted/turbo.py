@@ -1,6 +1,7 @@
 """Hindi recognition in GPU memory. No audio or transcript files are written."""
 
 import json
+import os
 import socket
 import struct
 from pathlib import Path
@@ -9,7 +10,7 @@ import numpy as np
 import torch
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
-NAME = "openai/whisper-large-v3-turbo"
+NAME = os.environ.get("WHISPER_PATH", "openai/whisper-large-v3-turbo")
 REV = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 
 
