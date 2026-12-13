@@ -60,4 +60,7 @@ for i in $(seq 1 200);do
  sleep 1
 done
 test -S brain.sock && test -S speech.sock && test -S gpu.sock || exit 1
+.voice/bin/python -u app/openai_brain.py &
+provider=$!
+trap 'kill "$provider" "$brain" "$speech" "$render" 2>/dev/null || true' EXIT
 .voice/bin/python -u app/web.py

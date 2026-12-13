@@ -14,6 +14,16 @@ Whisper large-v3-turbo, Qwen3-4B-Instruct-2507 and OpenSpline run on the VM. **P
 
 The helper and the optional checkbox retain a verified key in VM process memory. Everyone with the call code can use that voice. End the call and click **Forget saved Cartesia voice** to remove it. An app restart also clears it. The desktop vault is separate. Run `python check_vm_voice.py` to test the VM provider with a simulated service.
 
+### GPT-4.1 mini on an existing persistent VM
+
+For a running, sealed VM provisioned with `--keep-running`, use `python connect_openai.py` in the operator's local voice environment. The interactive prompt sends the key over pinned SSH via a temporary EC2 Instance Connect Endpoint. This needs AWS CLI v2 and permission to open the maintenance connection and send an ephemeral SSH public key. A short paid streaming test must succeed before the VM changes the model. Refresh the call page to check the selected model. Anyone with the private call code can use the connected account. Run `python connect_openai.py forget` to clear the in-memory key and restore Qwen. Restarting the model service also clears the key.
+
+Pipecat sends partial transcripts and recent messages to [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) with streaming enabled and `store=false`. Tentative turns can consume tokens. Cartesia receives reply text only after a turn is confirmed. OpenAI and Cartesia run externally. Whisper and the avatar use the VM GPU. Provider latency and network conditions affect the response time.
+
+With a verified Cartesia voice and three synthetic Hindi PCM inputs in `vm/`, add `--benchmark` to the connection command. Alternatively run `python probe_vm.py --gpt-cartesia --inputs FOLDER`. The probe checks the selected model and confirmed Sonic audio, times the last active input packet to the first decoded reply, and reports received fps and changes in a central face crop. The crop metric is an estimate of movement and does not measure lip alignment. For an offline test, `python check_openai.py` exercises real Pipecat with simulated OpenAI and Cartesia endpoints.
+
+### Renderer and VM setup
+
 **Live · Smooth 512** uses 16-frame blocks and four denoising passes, including the opening block. At 25 fps on a fast GPU, four initial context frames are discarded to reduce waiting time without shifting the audio. Quick uses shorter blocks. Pro can fall below conversational frame rates. Browsers with video frame callbacks show the received frame rate, which includes any repeated frames.
 
 For a paid deployment on Linux or WSL, configure the AWS settings below and set `STUDIO_MAYA` to the second portrait. The new launcher also requires AWS access to encrypted gp3 volumes, snapshots and EC2 security groups, a local OpenSSH client, and access to the public software sources. The optional EC2 Instance Connect Endpoint requires AWS CLI v2 and network permissions. Set `STUDIO_PRIVATE_AZ` to an available zone before starting. Use an isolated `STUDIO_HOME` per test. It contains the temporary VM state under `vm/`.

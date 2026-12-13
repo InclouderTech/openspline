@@ -64,6 +64,8 @@ class App:
                       voiceSaved=bool(getattr(self.local,"saved",None)),
                       expires=LIMIT, idle=IDLE, liteOnly=bool(os.getenv("ONLY_LITE")))
         doc = (HERE/"room.html").read_text().replace("__ROOM_CONFIG__",json.dumps(config))
+        if Path("brain.sock").is_symlink():
+            doc = doc.replace("const openAI=false;", "const openAI=true;")
         return web.Response(text=doc,content_type="text/html")
 
     async def image(self, request):

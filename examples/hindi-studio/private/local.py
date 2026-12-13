@@ -28,7 +28,10 @@ class Language:
                 sock.sendall(json.dumps(history).encode()+b"\n")
                 with sock.makefile("rb") as reply:
                     for word in reply:
-                        yield {"contentBlockDelta":{"delta":{"text":json.loads(word)}}}
+                        delta = json.loads(word)
+                        if not isinstance(delta, str):
+                            raise RuntimeError("Model stream interrupted")
+                        yield {"contentBlockDelta":{"delta":{"text":delta}}}
         return {"stream":read()}
 
 

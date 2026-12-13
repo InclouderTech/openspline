@@ -52,7 +52,7 @@ def synthesize():
             yield result["AudioStream"].read()
 
 
-async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cartesia=None):
+async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cartesia=None, saved_voice=False):
     room = Room() if exchange is None else None
     if room and json.loads(room.read("status") or "{}").get("stage") != "ready":
         raise SystemExit("Wait for the room to be ready and close other calls.")
@@ -65,11 +65,16 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cart
     ready, audible, started = asyncio.Event(), asyncio.Event(), asyncio.Event()
     events, tasks, video = [], [], []
     failures, verified = [], []
+    timings, changes = [], []
+    previous = None
     last_sound = first_sound = 0.0
 
     @control.on("open")
     def opened():
-        control.send(json.dumps(dict(type="start", provider=provider, mic=cartesia is None, **(cartesia or {}))))
+        options = dict(cartesia or {})
+        if saved_voice:
+            options["useSaved"] = True
+        control.send(json.dumps(dict(type="start", provider=provider, mic=cartesia is None, **options)))
 
     @control.on("message")
     def receive(raw):
@@ -86,11 +91,11 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cart
             failures.append(kind)
             ready.set()
             audible.set()
-        if kind in ("playout", "profile", "question", "answer", "audio_start", "error", "turn_error"):
+        if kind in ("playout", "profile", "voice", "question", "answer", "audio_start", "error", "turn_error"):
             print(data, flush=True)
 
     async def consume(track):
-        nonlocal last_sound, first_sound
+        nonlocal last_sound, first_sound, previous
         try:
             while True:
                 frame = await track.recv()
@@ -98,6 +103,11 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cart
                 if track.kind == "video":
                     assert frame.width == frame.height == 512
                     video.append(now)
+                    if saved_voice:
+                        crop = frame.to_ndarray(format="gray")[148:390:2,150:370:2].astype(np.float32)
+                        if previous is not None and audible.is_set():
+                            changes.append((now, np.abs(crop-previous).mean()))
+                        previous = crop
                 elif np.max(np.abs(frame.to_ndarray())) > 170:
                     if not audible.is_set() and started.is_set():
                         first_sound = now
@@ -139,6 +149,7 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cart
             print("Verified Cartesia audio and in-memory key on the VM.")
         for i, pcm in enumerate(prompts):
             audible.clear()
+            changes.clear()
             started.clear()
             mic.first = mic.last = None
             t0 = time.monotonic()
@@ -154,12 +165,22 @@ async def probe(face, model, provider="aws", *, exchange=None, inputs=None, cart
             if failures:
                 raise RuntimeError("The turn failed")
             await asyncio.sleep(.45 if i == 0 else 3.0)
-            print("Last input to first received audio (ms)", round(1000*(first_sound-mic.last)),
+            timings.append(round(1000*(first_sound-mic.last)))
+            print("Last input to first received audio (ms)", timings[-1],
                   "video frames received", sum(t > t0 for t in video), flush=True)
+            if saved_voice and last_sound>first_sound:
+                active = [v for ts,v in changes if ts<=last_sound]
+                print("Face crop changes per second",round(sum(v>1 for v in active)/(last_sound-first_sound),1),
+                      "near repeats",sum(v<.5 for v in active),"of",len(active))
+        if saved_voice and not verified:
+            raise RuntimeError("The server did not confirm Cartesia synthesis")
+        if timings:
+            print("Median ms",round(np.median(timings)),"under 1000 ms",sum(t<1000 for t in timings),"of",len(timings))
         if len(video) > 1:
             print("Received video fps", round((len(video)-1)/(video[-1]-video[0]), 1))
         control.send('{"type":"end"}')
         await asyncio.sleep(.3)
+        return timings
     finally:
         await pc.close()
         for task in tasks:

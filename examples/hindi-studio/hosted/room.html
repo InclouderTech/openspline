@@ -78,6 +78,7 @@ button:disabled{opacity:.55;cursor:wait}button.primary{background:#006c5e;color:
 <script>
 'use strict';
 const cfg=__ROOM_CONFIG__;
+const openAI=false;
 // Keep the private request signature out of the visible address and browser history.
 if(location.search)history.replaceState(null,'',location.pathname);
 const $=id=>document.getElementById(id),show=(id,on)=>$(id).hidden=!on,text=(id,s)=>$(id).textContent=s;
@@ -91,6 +92,7 @@ if(cfg.onVm){
  if(!cfg.liteOnly)$('model').querySelector('[value=pro]').textContent='Pro · slower video';
  $('setup').querySelector('p').textContent='Live gives smoother movement. Quick uses shorter chunks for faster replies. You can interrupt by speaking. Headphones help prevent echo.';
  $('provider').replaceChildren(new Option('Cartesia · Sonic','cartesia'),new Option('Priyamvada · local','turbo'));
+ $('expiry').before(Object.assign(document.createElement('p'),{className:'fine',textContent:'Pipecat · '+(openAI?'OpenAI GPT-4.1 mini':'Qwen · on VM')+' · Whisper · WebRTC'}));
 }
 $('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];};
 $('face').onchange();
@@ -98,7 +100,7 @@ $('provider').onchange=()=>{
  const enter=$('provider').value==='cartesia';
  show('keyLabel',enter);show('voiceSettings',enter&&cfg.onVm);
  if(!enter)$('key').value='';
- if(cfg.onVm)text('privacy','The mic and assistant run on the AWS VM. '+($('provider').value==='turbo'?'Speech synthesis runs there too.':'Cartesia receives the reply text for speech synthesis. ')+ ' Cloudflare handles the page and call setup.');
+ if(cfg.onVm)text('privacy','Speech recognition runs on the VM. '+(openAI?'OpenAI receives partial transcripts and recent messages. ':'Qwen runs on the VM. ')+($('provider').value==='turbo'?'Speech synthesis runs there too.':'Cartesia receives the reply text for speech synthesis.')+' Cloudflare handles the page and call setup.');
 };
 function savedVoice(saved){
  cfg.voiceSaved=saved;
