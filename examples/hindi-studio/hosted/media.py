@@ -34,7 +34,7 @@ class Playout:
         self.onset = False
 
     def push(self, pcm, frames, fps):
-        start = max(self.last, time.monotonic() + 0.022)
+        start = max(self.last, time.monotonic() + 0.008)
         samples = np.frombuffer(pcm, dtype="<i2")
         pts = round((start - self.origin) * 24000)
         self.audio.append((pts, samples))
@@ -90,13 +90,23 @@ class VideoOut(MediaStreamTrack):
     def __init__(self, line):
         super().__init__()
         self.line, self.tick = line, 0
+        self.filter = None
 
     async def recv(self):
         clock = self.line
         self.tick = max(self.tick, int((time.monotonic()-clock.origin)*25))
         await asyncio.sleep(max(0, clock.origin + self.tick/25 - time.monotonic()))
-        frame = av.VideoFrame.from_ndarray(clock.picture(time.monotonic()), format="rgb24")
+        frame = av.VideoFrame.from_ndarray(clock.picture(time.monotonic()), format="rgb24").reformat(format="yuv420p")
         frame.pts, frame.time_base = self.tick * 3600, Fraction(1, 90000)
+        if self.filter is None:
+            self.filter = av.filter.Graph()
+            self.filter.link_nodes(self.filter.add_buffer(template=frame),
+                                   self.filter.add("unsharp","7:7:0.65:5:5:0"),
+                                   self.filter.add("buffersink"))
+            self.filter.configure()
+        self.filter.push(frame)
+        frame = self.filter.pull()
+        frame.pts,frame.time_base = self.tick*3600,Fraction(1,90000)
         self.tick += 1
         return frame
 
@@ -107,6 +117,8 @@ class GPU:
         self.buf = bytearray()
         self.lock = asyncio.Lock()
         self.writer = None
+        self.prediction = None
+        self.opening = False
 
     async def start(self, face, model):
         self.reader, self.writer = await asyncio.open_unix_connection("gpu.sock", limit=2**17)
@@ -117,12 +129,13 @@ class GPU:
         self.size = round(info["block"] * 24000 / self.fps) * 2
         self.count = info["block"]
         still = await self.render(bytes(self.size))
+        self.opening = True
         self.line.idle = [*still, *still[-2:0:-1]]
         return info
 
-    async def render(self, pcm):
+    async def render(self, pcm, *, opening=False):
         async with self.lock:
-            self.writer.write(struct.pack("<I", len(pcm)) + pcm)
+            self.writer.write(struct.pack("<I", len(pcm) | (int(opening)<<31)) + pcm)
             await self.writer.drain()
             n, = struct.unpack("<I", await asyncio.wait_for(self.reader.readexactly(4), 14))
             if n != self.count * 512 * 512 * 3:
@@ -130,13 +143,26 @@ class GPU:
             data = await asyncio.wait_for(self.reader.readexactly(n), 5)
             return np.frombuffer(data, np.uint8).reshape(self.count, 512, 512, 3)
 
+    def prefetch(self, audio):
+        if len(audio)<self.size or self.lock.locked():
+            return
+        pcm = audio[:self.size]
+        preview = asyncio.create_task(self.render(pcm, opening=True))
+        preview.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+        self.prediction = (self.line.epoch, pcm, preview)
+
     async def flush(self):
         token = self.line.epoch
         pcm = bytes(self.buf[:self.size])
         del self.buf[:self.size]
         # Shield a GPU request until its reply is consumed, even on barge-in.
-        frames = await asyncio.shield(self.render(pcm))
+        predicted, self.prediction = self.prediction, None
+        if predicted and predicted[:2]==(token, pcm):
+            frames = await asyncio.shield(predicted[2])
+        else:
+            frames = await asyncio.shield(self.render(pcm, opening=self.opening))
         if token == self.line.epoch:
+            self.opening = False
             self.line.push(pcm, frames, self.fps)
 
     async def send_audio(self, audio, sample_rate):
@@ -149,8 +175,11 @@ class GPU:
     async def end_turn(self):
         if self.buf:
             await self.flush()
+        self.opening = True
 
     async def interrupt(self):
+        self.opening = True
+        self.prediction = None
         self.buf.clear()
         self.line.clear()
 

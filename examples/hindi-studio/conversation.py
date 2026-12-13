@@ -55,7 +55,7 @@ def message(role, text):
 def question_key(text):
     """Allow a final Hindi copula omitted from a tentative question."""
     text = text.rstrip(" ।!?.,")
-    if re.search(r"(?:^|\s)(?:क्या|कब|कहाँ|कैसे|कितने|कौन|क्यों)(?:\s|$)", text):
+    if re.search(r"(?:^|\s)(?:क्या|कब|कहाँ|कैसे|कैसी|कितने|कौन|किस|क्यों)(?:\s|$)", text):
         return re.sub(r"\s+हैं?$", "", text)
     return text
 
@@ -63,12 +63,17 @@ def question_key(text):
 class Reply:
     """Start on a tentative end of speech. Emit nothing until the user actually stops."""
 
-    def __init__(self, call, text):
+    def __init__(self, call, text, *, tentative=False):
         self.text = text
         self.queue = asyncio.Queue()
         self.started = time.monotonic()
         self.first = None
         self.cancelled = False
+        self.preview = self.preview_text = None
+        if tentative and hasattr(call.polly, "prepare") and hasattr(call.avatar, "prefetch"):
+            self.prepare = lambda part: call.polly.prepare(part, call.avatar)
+        else:
+            self.prepare = None
         self.task = asyncio.create_task(asyncio.to_thread(
             self.run, call.model, call.name, call.history.copy(), asyncio.get_running_loop()
         ))
@@ -76,11 +81,22 @@ class Reply:
     def cancel(self):
         self.cancelled = True
         self.task.cancel()
+        if self.preview:
+            self.preview.cancel()
+
+    def enqueue(self, value):
+        if self.cancelled:
+            return
+        if self.prepare and self.preview is None and isinstance(value, str):
+            self.preview_text = value
+            self.preview = asyncio.create_task(self.prepare(value))
+            self.prepare = None
+        self.queue.put_nowait(value)
 
     def run(self, model, name, history, loop):
         def put(value):
             if not self.cancelled:
-                loop.call_soon_threadsafe(self.queue.put_nowait, value)
+                loop.call_soon_threadsafe(self.enqueue, value)
         try:
             prompt = (
                 f"आप {name} हैं, एक एआई सहायक। यह एक फ़ोन कॉल है। "
@@ -105,7 +121,8 @@ class Reply:
                     if self.first is None:
                         self.first = time.monotonic()
                     pending += delta
-                    if (first_phrase and pending[-1:].isspace() and len(pending.split()) >= 3 and len(pending.strip()) >= 10
+                    if (first_phrase and pending[-1:].isspace() and len(pending.split()) >= 2 and len(pending.strip()) >= 7
+                            or getattr(model,"stream_phrases",False) and pending[-1:].isspace() and len(pending.split()) >= 6
                             or len(pending.strip()) > 3 and re.search(r"[।!?]\s*$", pending)
                             or len(pending) >= 32 and re.search(r"[,，:]\s*$", pending)):
                         put(pending.strip())
@@ -233,7 +250,10 @@ class HindiVoice(Stage):
             return
         try:
             if hasattr(call.polly, "speak_local"):
-                stream = call.polly.speak_local(frame.text)
+                draft = None
+                if call.reply and call.reply.preview_text == frame.text:
+                    draft, call.reply.preview = call.reply.preview, None
+                stream = call.polly.speak_local(frame.text, draft)
             elif call.polly:
                 stream = aws_speech.polly_audio(call.polly, frame.text)
             elif call.cartesia:
@@ -360,7 +380,7 @@ class Conversation:
             if kind in ("turn.eager_end", "turn.end", "typed"):
                 if not self.reply or question_key(self.reply.text) != question_key(text):
                     self.abort_reply()
-                    self.reply = Reply(self, text)
+                    self.reply = Reply(self, text, tentative=kind=="turn.eager_end")
                 if kind != "turn.eager_end":
                     self.generating = True
                     self.first_audio = None

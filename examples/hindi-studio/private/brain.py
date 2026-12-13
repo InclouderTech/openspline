@@ -7,16 +7,42 @@ from threading import Thread
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, TextIteratorStreamer
 
+from decoder import GraphDecoder
 
+@torch.inference_mode()
 def main():
     tokenizer = AutoTokenizer.from_pretrained("models/llm", local_files_only=True)
     model = AutoModelForCausalLM.from_pretrained(
         "models/llm", dtype=torch.bfloat16, local_files_only=True,
         use_safetensors=True).to("cuda").eval()
 
+    eos = model.generation_config.eos_token_id
+    eos = set(eos if isinstance(eos,list) else [eos])
+    try:
+        graph = GraphDecoder(model)
+        print("Graph ready",flush=True)
+    except Exception as exc:
+        graph = None
+        print("Using eager decoding",type(exc).__name__,flush=True)
+
     def answer(conn, messages):
         tokens = tokenizer.apply_chat_template(messages, add_generation_prompt=True,
                                                 tokenize=True, return_tensors="pt").to("cuda")
+        if graph is not None and tokens.shape[1]+96 <= graph.size:
+            ids, emitted = [], 0
+            for token in graph.generate(tokens):
+                if token in eos:
+                    break
+                ids.append(token)
+                text = tokenizer.decode(ids, skip_special_tokens=True)
+                boundary = max(text.rfind(" ")+1, len(text) if text.endswith(("।","?","!")) else 0)
+                if boundary > emitted and conn:
+                    conn.sendall(json.dumps(text[emitted:boundary]).encode()+b"\n")
+                    emitted = boundary
+            rest = tokenizer.decode(ids, skip_special_tokens=True)[emitted:]
+            if rest and conn:
+                conn.sendall(json.dumps(rest).encode()+b"\n")
+            return
         out = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=12)
 
         @torch.inference_mode()

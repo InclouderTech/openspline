@@ -78,6 +78,9 @@ const state=s=>text('state',s);
 if(!cfg.maya)$('maya').remove();
 if(cfg.onVm){
  if(cfg.liteOnly)$('model').options[1].remove();
+ $('model').add(new Option('Quick · 512','quick'),0);
+ $('model').value='quick';
+ $('setup').querySelector('p').textContent='Choose Quick for the shortest delay or Live for more facial detail. You can interrupt by speaking. Headphones help prevent echo.';
  $('provider').replaceChildren(new Option('Hindi · Priyamvada','turbo'));
  if(cfg.liteOnly)$('setup').querySelector('p').textContent='You can interrupt by speaking while the avatar talks. Headphones help prevent echo.';
  $('privacy').textContent='Audio, video and conversations are processed on this AWS machine. Cloudflare handles the page and connection setup. Use headphones for interruptions.';
@@ -172,6 +175,9 @@ async function start(){
      }
      video.play().catch(()=>{if(current===c)show('unblock',true);});
    };
+   pc.addEventListener('track',({receiver})=>{
+     if('jitterBufferTarget' in receiver)receiver.jitterBufferTarget=30;
+   });
    pc.onconnectionstatechange=()=>{if(['closed','failed'].includes(pc.connectionState))closeCall(c,'Media connection ended. Check your network and reconnect.');};
    const dc=c.dc=pc.createDataChannel('studio');
    dc.onopen=()=>{
@@ -212,6 +218,10 @@ $('mute').onclick=()=>{const c=current;if(!c?.mic)return;c.muted=!c.muted;c.mic.
 $('end').onclick=()=>{if(current)closeCall(current);};
 addEventListener('pagehide',()=>{if(current)closeCall(current);});
 function tick(){
+ if(cfg.onVm&&cfg.expires===0){
+   text('expiry','GPU stays on between calls. End call releases the microphone.');
+   return;
+ }
  const seconds=Math.floor(cfg.expires-Date.now()/1000);
  $('start').disabled=seconds<1;
  text('expiry',seconds>0?'Session limit · '+Math.ceil(seconds/60)+' min remaining. The GPU shuts down after '+(cfg.idle||8)+' minutes without a call.':'This invitation has expired.');

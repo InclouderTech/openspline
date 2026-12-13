@@ -73,7 +73,11 @@ PY
 extra=$!
 .venv/bin/python -m openspline_server.cli models --quality all &
 models=$!
-./uv pip install --python .venv/bin/python --require-hashes --torch-backend cu126 -r requirements/server.txt -r requirements/cu126.txt
+cuda=cu126
+if command -v nvidia-smi >/dev/null; then
+  case "$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader)" in 1[012].*) cuda=cu128;; esac
+fi
+./uv pip install --python .venv/bin/python --require-hashes --torch-backend "$cuda" -r requirements/server.txt -r "requirements/$cuda.txt"
 stage=voice
 wait "$voice"
 .voice/bin/python -c 'from piper import PiperVoice; import aiortc, av'
@@ -84,6 +88,9 @@ stage=avatars
 wait "$models" || .venv/bin/python -m openspline_server.cli models --quality all
 stage=verify
 .venv/bin/python -c 'from transformers import WhisperProcessor, AutoModelForCausalLM; WhisperProcessor.from_pretrained("models/whisper",local_files_only=True)'
+stage=fastspeech
+./uv pip install --python .venv/bin/python --target "$PWD/ct" --no-deps ctranslate2==4.6.0
+PYTHONPATH="$PWD/ct" HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 .venv/bin/python -m ctranslate2.converters.transformers --model models/whisper --output_dir models/ct2 --quantization float16 --copy_files tokenizer.json preprocessor_config.json
 .voice/bin/python -c 'from piper import PiperVoice; import glob; v=PiperVoice.load(glob.glob("models/voice/hi/hi_IN/*/*/*.onnx")[0]); assert next(v.synthesize("नमस्ते।")).audio_int16_bytes'
 ./uv cache clean || true
 touch .installed

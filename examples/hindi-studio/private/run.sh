@@ -11,7 +11,7 @@ if [ "$(id -u)" = 0 ]; then
     useradd --system --no-create-home --home-dir /opt/hindi --shell /usr/sbin/nologin hindi
   fi
   if [ ! -e .permissions ]; then
-    for path in .venv .voice .tools models packages;do
+    for path in .venv .voice .tools models packages ct;do
       if test -e "$path"; then
         chgrp -R hindi "$path"
         chmod -R g+rX "$path"
@@ -28,8 +28,9 @@ if [ "$(id -u)" = 0 ]; then
     ln -sfn "/opt/hindi/$path" "/run/hindi/$path"
   done
   chown hindi:hindi /run/hindi
+  . app/instance.env
   runuser -u hindi -- /bin/bash /opt/hindi/app/run.sh
-  shutdown -P now
+  if test "$ROOM_EXPIRES" != 0; then shutdown -P now; fi
   exit 0
 fi
 cd /run/hindi
@@ -46,7 +47,9 @@ export ROOM_EXPIRES BIND_IP ADVERTISE_IP
 rm -f brain.sock speech.sock gpu.sock
 .venv/bin/python -u app/brain.py >brain.log 2>&1 &
 brain=$!
-.venv/bin/python -u app/turbo.py >speech.log 2>&1 &
+nv=/opt/hindi/.venv/lib/python3.11/site-packages/nvidia
+PYTHONPATH="/opt/hindi/ct:$PYTHONPATH" LD_LIBRARY_PATH="$nv/cublas/lib:$nv/cudnn/lib:${LD_LIBRARY_PATH:-}" \
+    .venv/bin/python -u app/turbo.py >speech.log 2>&1 &
 speech=$!
 .venv/bin/python -u app/renderer.py >render.log 2>&1 &
 render=$!

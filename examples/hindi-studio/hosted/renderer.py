@@ -21,32 +21,44 @@ class Realtime(ProLive):
         super().__init__(engine)
         self.quality = quality
 
-    def start(self, face):
+    def start(self, face, quick=False):
         portrait = Path(face + ".png")
         if face not in ("asha", "maya") or not portrait.is_file():
             raise ValueError("Invalid portrait")
         self.close()
+        self.quick = quick
         # Lite and Pro share upstream module globals. Restore the model's own
         # stride before preparing a portrait, keeping both at native resolution.
         image = base64.b64encode(portrait.read_bytes()).decode()
         for block in ((8, 12, 16) if self.quality == "low" else (16,)):
             try:
                 opts = self.setup(dict(face=image, size=512, block=block, max_fps=25, local=True))
-            except (RuntimeError, ValueError):
+            except (RuntimeError, ValueError) as exc:
                 if block == 16:
                     raise
+                print("Warm-up failed", block, type(exc).__name__, flush=True)
                 continue
-            if opts["fps"] == 25 or (os.getenv("ONLY_LITE") and opts["fps"] >= 16):
+            print("Warm-up", block, round(opts["seconds"],3), opts["fps"], flush=True)
+            if opts["fps"] >= 20 or (os.getenv("ONLY_LITE") and opts["fps"] >= 16):
                 break
         return opts
 
-    def render(self, pcm):
+    def render(self, pcm, opening=False):
         from scipy.signal import resample_poly
 
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         x = resample_poly(audio, 2, 3)[:self.samples]
         self.history = np.concatenate((self.history[self.samples:], np.pad(x, (0, self.samples-len(x)))))
-        return self.engine.infer(self.history).tobytes()
+        pipeline = self.engine.pipeline
+        steps = pipeline.timesteps
+        try:
+            # Use the model's [1000, 500, 0] schedule for the opening block only.
+            # Idle and subsequent speech frames retain the four-step schedule.
+            if self.quick and opening and len(steps)==5:
+                pipeline.timesteps = steps[::2]
+            return self.engine.infer(self.history).tobytes()
+        finally:
+            pipeline.timesteps = steps
 
 
 def run():
@@ -71,17 +83,19 @@ def run():
             try:
                 with conn, conn.makefile("rb") as f:
                     opts = json.loads(f.readline(512))
-                    model = engines[opts["model"]]
-                    info = model.start(opts["face"])
+                    quick = opts["model"]=="quick"
+                    model = engines["fast" if quick else opts["model"]]
+                    info = model.start(opts["face"], quick)
                     conn.sendall(json.dumps(info).encode() + b"\n")
                     while header := f.read(4):
                         n, = struct.unpack("<I", header)
+                        opening, n = bool(n & (1 << 31)), n & 0x7fffffff
                         if not 0 < n <= 192000 or n % 2:
                             raise ValueError("Bad audio size")
                         pcm = f.read(n)
                         if len(pcm) != n:
                             break
-                        rgb = model.render(pcm)
+                        rgb = model.render(pcm, opening)
                         conn.sendall(struct.pack("<I", len(rgb)) + rgb)
             except Exception as exc:
                 print("GPU session closed", type(exc).__name__, flush=True)

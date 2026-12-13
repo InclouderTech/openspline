@@ -48,7 +48,27 @@ class Voice:
         for frame in converter.resample(None):
             yield frame.to_ndarray().tobytes()
 
-    async def speak_local(self, text):
+    async def prepare(self, text, avatar):
+        # Only the caller that confirms the matching final transcript receives
+        # this audio. Preview frames never enter the outgoing WebRTC queues.
+        try:
+            audio = b"".join([part async for part in self.speak_local(text)])
+            samples = np.frombuffer(audio, dtype="<i2").astype(np.int32)
+            voiced = np.flatnonzero(np.abs(samples)>100)
+            if not len(voiced):
+                return None
+            audio = audio[max(0, 2*int(voiced[0])-960):]
+            avatar.prefetch(audio)
+            return audio
+        except Exception:
+            return None
+
+    async def speak_local(self, text, draft=None):
+        if draft is not None:
+            audio = await draft
+            if audio:
+                yield audio
+                return
         it = self.pcm(text, 24000)
         if not text.endswith(("।", "!", "?", ".")):
             # Keep just a short natural pause when the next phrase is on its way.
@@ -72,7 +92,7 @@ class LocalCall:
         list(self.voice.pcm("नमस्ते।",24000))
 
     async def __call__(self, transport, avatar, options, connected):
-        stt = await HindiGPU.open() if options["mic"] else None
+        stt = await HindiGPU.open(streaming=True) if options["mic"] else None
         try:
             call = conversation.Conversation(transport, "आशा" if options["face"]=="asha" else "माया",
                                               avatar, None, None, self.model, stt, self.voice)

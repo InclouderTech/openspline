@@ -60,6 +60,18 @@ async def speech():
         socket.results.put_nowait(json.dumps("मुझे बताओ समय क्या है"))
         await frames(30, 0)
         assert [t for k, t in call.events if k == "turn.end"] == ["मुझे बताओ समय क्या है"]
+        stt.streaming = True
+        call.events.clear()
+        await frames(46, 1200)
+        socket.results.put_nowait(json.dumps("आपका नाम क्या है"))
+        # Continue speaking without reaching another periodic snapshot.
+        await frames(4, 1200)
+        assert ("turn.eager_end","आपका नाम क्या है") in call.events
+        assert all(k!="turn.end" for k,_ in call.events)
+        await frames(4, 0)
+        socket.results.put_nowait(json.dumps("आपका नाम क्या है और आप कहाँ हैं"))
+        await frames(25, 0)
+        assert [t for k,t in call.events if k=="turn.end"]==["आपका नाम क्या है और आप कहाँ हैं"]
     finally:
         listener.cancel()
         await asyncio.gather(listener, return_exceptions=True)
@@ -81,7 +93,7 @@ async def media():
     gpu.size, gpu.fps = len(pcm), 25
     started, release = asyncio.Event(), asyncio.Event()
 
-    async def render(data):
+    async def render(data, *, opening=False):
         started.set()
         await release.wait()
         return frames
@@ -93,6 +105,24 @@ async def media():
     release.set()
     await render_task
     assert not line.audio and not line.video and not line.sound(pts + 480).any()
+    calls = []
+
+    async def prediction(data, *, opening=False):
+        calls.append(data)
+        return frames
+
+    gpu.render = prediction
+    gpu.prefetch(pcm)
+    await asyncio.sleep(0)
+    assert calls==[pcm] and not line.audio and not line.video
+    await gpu.send_audio(pcm,24000)
+    assert calls==[pcm] and line.audio and line.video
+    await gpu.interrupt()
+    gpu.prefetch(pcm)
+    await asyncio.sleep(0)
+    changed = bytes(len(pcm))
+    await gpu.send_audio(changed,24000)
+    assert calls==[pcm,pcm,changed] and not line.audio[-1][1].any()
 
 
 if __name__ == "__main__":

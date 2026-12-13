@@ -40,6 +40,12 @@ async def answer(pc, desc, local, public, port):
     sdp = "\r\n".join(s for s in desc.splitlines() if not s.startswith(
         ("a=candidate:", "a=end-of-candidates", "a=remote-candidates:"))) + "\r\n"
     await pc.setRemoteDescription(RTCSessionDescription(sdp, "offer"))
+    # The pinned aiortc release buffers four input packets. A single complete
+    # packet is sufficient to start decoding a live microphone on a stable link.
+    for receiver in pc.getReceivers():
+        buf = getattr(receiver, "_RTCRtpReceiver__jitter_buffer", None)
+        if getattr(receiver.track, "kind", None)=="audio" and getattr(buf,"_keep",None)==3:
+            buf._keep = 0
     loop = asyncio.get_running_loop()
     create = loop.create_datagram_endpoint
     addresses = aioice.ice.get_host_addresses
@@ -104,7 +110,7 @@ async def talk(transport, avatar, opts, connected):
 
 async def serve(offer, local, public, cfg, put, *, handler=talk):
     face, model = offer["face"], offer["model"]
-    if face not in ("asha", "maya") or model not in ("fast", "pro"):
+    if face not in ("asha", "maya") or model not in ("fast", "quick", "pro"):
         return
     line = Playout(face)
     avatar = GPU(line)

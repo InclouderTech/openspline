@@ -17,11 +17,26 @@ REV = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 @torch.inference_mode()
 def run():
     processor = WhisperProcessor.from_pretrained(NAME, revision=REV)
-    model = WhisperForConditionalGeneration.from_pretrained(
-        NAME, revision=REV, use_safetensors=True, dtype=torch.float16).to("cuda").eval()
+    fast = None
+    if Path("models/ct2/model.bin").exists():
+        try:
+            import ctranslate2 as ct
+            fast = ct.models.Whisper("models/ct2", device="cuda", compute_type="float16")
+            prefix = processor.tokenizer.convert_tokens_to_ids([
+                "<|startoftranscript|>", "<|hi|>", "<|transcribe|>", "<|notimestamps|>"])
+        except (ImportError,OSError,RuntimeError):
+            fast = None
+    if fast is None:
+        model = WhisperForConditionalGeneration.from_pretrained(
+            NAME, revision=REV, use_safetensors=True, dtype=torch.float16).to("cuda").eval()
 
     def transcribe(raw):
         audio = np.frombuffer(raw, "<i2").astype(np.float32) / 32768
+        if fast is not None:
+            mel = processor.feature_extractor(audio, sampling_rate=16000, return_tensors="np").input_features
+            result = fast.generate(ct.StorageView.from_array(np.ascontiguousarray(mel)), [prefix],
+                                   beam_size=1, max_length=150)
+            return processor.tokenizer.decode(result[0].sequences_ids[0], skip_special_tokens=True).strip()
         features = processor(audio, sampling_rate=16000, return_tensors="pt",
                              return_attention_mask=True)
         tokens = model.generate(
@@ -32,6 +47,7 @@ def run():
         return processor.batch_decode(tokens, skip_special_tokens=True)[0].strip()
 
     transcribe(bytes(32000))
+    print("Speech ready", "CTranslate2" if fast is not None else "Transformers", flush=True)
     path = Path("speech.sock")
     path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:

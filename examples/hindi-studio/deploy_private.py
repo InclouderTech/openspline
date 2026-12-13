@@ -26,6 +26,7 @@ AZ = os.getenv("STUDIO_PRIVATE_AZ", "ap-south-1a")
 class Machine:
     def __init__(self):
         self.cfg = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
+        cloud.REGION = self.cfg.get("region", os.getenv("STUDIO_REGION", cloud.REGION))
         self.session = cloud.session()
         client = self.session.client
         self.ec = client("ec2")
@@ -35,7 +36,7 @@ class Machine:
         if self.cfg and self.cfg["account"] != account:
             raise RuntimeError("Unrelated state")
         if not self.cfg:
-            self.save(account=account, tag="hindi-vm-"+secrets.token_hex(8), zone=AZ)
+            self.save(account=account, tag="hindi-vm-"+secrets.token_hex(8), zone=AZ,region=cloud.REGION)
 
     def save(self, **values):
         self.cfg.update(values)
@@ -97,7 +98,7 @@ class Machine:
         self.attach("builder")
         print("Preparing public model and dependency disk",flush=True)
 
-    def launch(self, *, fresh=False, families=("g6e.xlarge","g6e.2xlarge","g6.2xlarge","g5.2xlarge","g6.xlarge","g5.xlarge")):
+    def launch(self, *, fresh=False, families=("g6e.xlarge","g6e.2xlarge","g6.2xlarge","g5.2xlarge","g6.xlarge","g5.xlarge"), keep=False):
         import ipaddress
         import subprocess
         import urllib.request
@@ -143,6 +144,12 @@ exit 1
                         'test -z "$(blkid -s TYPE -o value "$dev" || true)"; mkfs.ext4 -q "$dev"') if fresh else ":").replace(
             "PUBKEY", " ".join(key.with_suffix(".pub").read_text().split()[:2])).replace(
             "DISK",self.cfg["disk"].replace("-",""))
+        if keep:
+            script = script.replace("shutdown -P +45",":")
+            if fresh:
+                command = self.installer()
+                script = script.replace("    exit 0", "    cat >/opt/hindi/setup.sh <<'SETUP_SCRIPT'\n"+command+
+                    "\nSETUP_SCRIPT\n    systemd-run --unit=hindi-install --collect /bin/bash /opt/hindi/setup.sh\n    exit 0")
         ami = self.ec.describe_images(ImageIds=[os.environ["STUDIO_AMI"]],Owners=["amazon"])["Images"][0]
         if not ami["Name"].startswith("Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)"):
             raise RuntimeError("Unexpected GPU image")
@@ -154,7 +161,7 @@ exit 1
         for family in families:
             try:
                 resp = self.ec.run_instances(ImageId=ami["ImageId"],InstanceType=family,
-                    MinCount=1,MaxCount=1,UserData=script,InstanceInitiatedShutdownBehavior="terminate",
+                    MinCount=1,MaxCount=1,UserData=script,InstanceInitiatedShutdownBehavior="stop" if keep else "terminate",
                     TagSpecifications=self.tags("instance","volume"),MetadataOptions=dict(HttpTokens="required"),
                     NetworkInterfaces=[dict(DeviceIndex=0,Groups=[self.cfg["group"]],SubnetId=subnet["SubnetId"],
                         DeleteOnTermination=True,AssociatePublicIpAddress=True)],
@@ -164,19 +171,22 @@ exit 1
             except cloud.ClientError as exc:
                 if exc.response["Error"]["Code"] not in ("InsufficientInstanceCapacity","Unsupported") or family==families[-1]:
                     raise
-        self.save(gpu=resp["Instances"][0]["InstanceId"],family=family,start=int(time.time()))
+        self.save(gpu=resp["Instances"][0]["InstanceId"],family=family,start=int(time.time()),keep=keep)
         self.attach("gpu")
         item = self.instance("gpu")
         self.save(public=item["PublicIpAddress"], local=item["PrivateIpAddress"])
         print(family,"assigned",flush=True)
         self.trust()
 
-    def install(self):
+    @staticmethod
+    def installer():
         script=(ROOT/"private/build.sh").read_text()
         install=script[script.index("export UV_HTTP_TIMEOUT="):]
-        setup=("set -eu -o pipefail\numask 077\ncd /opt/hindi\n"
-               "say(){ echo ROOM_BUILD \"$@\"; }\n"+install)
-        self.command("sudo tee /opt/hindi/setup.sh >/dev/null",setup.encode())
+        return ("set -eu -o pipefail\numask 077\ncd /opt/hindi\n"
+                "say(){ echo ROOM_BUILD \"$@\"; }\n"+install)
+
+    def install(self):
+        self.command("sudo tee /opt/hindi/setup.sh >/dev/null",self.installer().encode())
         self.command("sudo systemd-run --unit=hindi-install --collect /bin/bash /opt/hindi/setup.sh")
 
     def trust(self):
@@ -224,9 +234,12 @@ exit 1
                 if path.is_file() and path.suffix in (".py",".html",".sh") and path.name not in ("build.sh","boot.sh"):
                     files[path.name] = path.read_bytes().replace(b"\r\n",b"\n")
         files["pro_live.py"] = (ROOT/"gpu/pro_live.py").read_bytes()
+        if self.cfg.get("region")=="us-east-1":
+            for name in ("login.html","room.html"):
+                files[name]=files[name].replace(b"AWS Mumbai",b"AWS Northern Virginia")
         files["instance.env"] = (("" if self.cfg.get("family","").startswith("g6e.") else "export ONLY_LITE=1\n")+
                                "BIND_IP="+self.cfg["local"]+"\nADVERTISE_IP="+self.cfg["public"]+
-                               "\nROOM_EXPIRES="+str(self.cfg["start"]+2650)+"\n").encode()
+                               "\nROOM_EXPIRES="+str(0 if self.cfg.get("keep") else self.cfg["start"]+2650)+"\n").encode()
         files["access.sha256"] = hashlib.sha256(code.encode()).hexdigest().encode()
         files["asha.png"] = (ROOT/"asha.png").read_bytes()
         files["maya.png"] = Path(os.environ["STUDIO_MAYA"]).read_bytes()
@@ -238,8 +251,10 @@ exit 1
                 meta.size, meta.mode = len(content),0o600
                 tf.addfile(meta,io.BytesIO(content))
         self.command("sudo mountpoint -q /opt/hindi && sudo tar -xzf - -C /opt/hindi",buf.getvalue())
+        restart = "-p Restart=on-failure -p RestartSec=4 " if self.cfg.get("keep") else ""
         self.command("sudo systemctl stop hindi-web.service 2>/dev/null || true; "
-                     "sudo systemd-run --unit=hindi-web --collect -p KillMode=control-group /bin/bash /opt/hindi/app/run.sh")
+                     "sudo systemd-run --unit=hindi-web --collect -p KillMode=control-group "+restart+
+                     "/bin/bash /opt/hindi/app/run.sh")
         print("Application copied and started")
 
     def tunnel(self):
@@ -330,6 +345,8 @@ sudo systemd-run --unit=hindi-tunnel --collect -p DynamicUser=yes /usr/local/bin
 
     def cleanup(self):
         self.release_endpoint()
+        for vol in self.cfg.get("spares",[]):
+            self.drop_volume(vol)
         for name in ("gpu","builder"):
             if not self.cfg.get(name):
                 continue
@@ -368,6 +385,8 @@ sudo systemd-run --unit=hindi-tunnel --collect -p DynamicUser=yes /usr/local/bin
         print("VM, network group and disks released",flush=True)
 
     def watch(self):
+        if self.cfg.get("keep"):
+            raise RuntimeError("This VM is configured to stay running")
         while RECORD.exists() and json.loads(RECORD.read_text()).get("gpu")==self.cfg["gpu"]:
             state = self.instance("gpu")["State"]["Name"]
             if state in ("shutting-down","terminated","stopped") or time.time()>self.cfg["start"]+2700:
@@ -376,7 +395,7 @@ sudo systemd-run --unit=hindi-tunnel --collect -p DynamicUser=yes /usr/local/bin
             time.sleep(15)
 
 
-    def start_test(self, code_file):
+    def start_test(self, code_file, *, keep=False):
         """Launch, install and verify a fresh one-VM session."""
         import subprocess
         import urllib.request
@@ -387,16 +406,18 @@ sudo systemd-run --unit=hindi-tunnel --collect -p DynamicUser=yes /usr/local/bin
         self.save(disk=vol["VolumeId"], vpc=subnet["VpcId"])
         self.ec.get_waiter("volume_available").wait(VolumeIds=[vol["VolumeId"]],
             WaiterConfig=dict(Delay=2,MaxAttempts=24))
-        self.launch(fresh=True)
+        self.launch(fresh=True, keep=keep)
         try:
             self.command("true")
         except subprocess.CalledProcessError:
             print("Opening a temporary AWS administration endpoint",flush=True)
             self.setup_connection()
-        self.install()
+        if not keep:
+            self.install()
         self.deploy()
         self.tunnel()
-        print("Installing models. Keep this window open for cleanup.",flush=True)
+        print("Installing models. The VM will remain billable until stopped." if keep else
+              "Installing models. Keep this window open for cleanup.",flush=True)
         for _ in range(100):
             try:
                 with urllib.request.urlopen(self.cfg["url"],timeout=6) as page:
@@ -433,7 +454,10 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=["start","build","status","launch","endpoint","deploy","tunnel","seal","watch","stop"])
     parser.add_argument("--code-file",type=Path,default=DIR/"code")
+    parser.add_argument("--keep-running",action="store_true",help="Disable the idle and 45 minute shutdown for start")
     args=parser.parse_args()
+    if args.keep_running and args.action!="start":
+        parser.error("--keep-running is available with start only")
     if not RECORD.exists() and args.action not in ("build","start"):
         raise SystemExit("No VM registered")
     machine=Machine()
@@ -441,13 +465,15 @@ if __name__=="__main__":
         if "disk" in machine.cfg or "gpu" in machine.cfg:
             raise SystemExit("A session is already registered. Check status first.")
         try:
-            machine.start_test(args.code_file)
-            machine.watch()
+            machine.start_test(args.code_file,keep=args.keep_running)
+            if not args.keep_running:
+                machine.watch()
         finally:
-            if RECORD.exists():
+            if RECORD.exists() and not (args.keep_running and machine.cfg.get("gpu")):
                 machine.cleanup()
     elif args.action=="status":
         print("Zone",machine.cfg["zone"])
+        print("Shutdown timer", "disabled" if machine.cfg.get("keep") else "enabled")
         for key in ("gpu","builder"):
             if key in machine.cfg:
                 print(key,machine.instance(key)["State"]["Name"])

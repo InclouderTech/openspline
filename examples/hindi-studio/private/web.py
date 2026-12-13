@@ -82,7 +82,7 @@ class App:
             raise web.HTTPUnauthorized()
         reply = web.json_response({"ok":True})
         reply.set_cookie("__Host-hindi",ID,httponly=True,secure=True,samesite="Strict",path="/",
-                         max_age=max(0,int(LIMIT-time.time())))
+                         max_age=max(0,int(LIMIT-time.time())) if LIMIT else 43200)
         self.last = now
         return reply
 
@@ -91,8 +91,8 @@ class App:
             raise web.HTTPUnauthorized()
         offer = await request.json()
         if (not isinstance(offer,dict) or offer.get("face") not in ("asha","maya")
-                or offer.get("model") not in ("fast","pro")
-                or (os.getenv("ONLY_LITE") and offer.get("model")!="fast")
+                or offer.get("model") not in ("quick","fast","pro")
+                or (os.getenv("ONLY_LITE") and offer.get("model")=="pro")
                 or not re.fullmatch("[0-9a-f]{32}",str(offer.get("id","")))
                 or not isinstance(offer.get("sdp"),str)):
             raise web.HTTPBadRequest()
@@ -124,11 +124,11 @@ class App:
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 8088).start()
         print("VM ready",flush=True)
-        while time.time()<LIMIT:
+        while not LIMIT or time.time()<LIMIT:
             await asyncio.sleep(2)
             if self.task and not self.task.done():
                 continue
-            if time.monotonic()-self.last > IDLE*60:
+            if LIMIT and time.monotonic()-self.last > IDLE*60:
                 break
         if self.task and not self.task.done():
             self.task.cancel()

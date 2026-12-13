@@ -14,6 +14,10 @@ For a paid deployment on Linux or WSL, configure the AWS settings below and set 
 
 For one command that installs the public dependencies directly on a fresh GPU, run `python deploy_private.py start`. It prints the test URL, closes the setup port and stays open for cleanup. The code is in `vm/code` inside the configured home directory. An optional `--code-file` argument also writes a copy to the path you choose.
 
+For an ongoing test, `python deploy_private.py start --keep-running` disables the automatic shutdown and the room expiration. Compute continues to accrue charges until explicitly stopped, including after a failed setup. The browser cookie lasts 12 hours. A silent call can still disconnect after three minutes. Rejoin with the access code. The temporary tunnel address can change if its process restarts. Check the VM with `python deploy_private.py status`. The `stop` command terminates this test instance and removes its disks.
+
+Live mode uses a CUDA graph for Qwen3 decoding and runs the Whisper weights through CTranslate2. While you speak, the VM can prepare a tentative first phrase. Only a matching final transcript can release it. The video queue accepts a prepared block only if both the requested audio and interruption counter still match. Tests measure from the last active microphone packet to the first decoded response on the client. They exclude the physical speaker and microphone. Run `check_decoder.py` in the CUDA environment and `check_rtc.py` in the voice environment to test these paths offline.
+
 To prepare the software on a separate CPU machine first, follow these steps.
 
 1. Run `python deploy_private.py build` to prepare the runtime on a disposable CPU machine. Wait until the builder terminates and the encrypted model disk is available. The builder downloads public packages and model weights. It has no inbound rules.
