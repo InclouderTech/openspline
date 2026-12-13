@@ -1,8 +1,10 @@
 """Offline tests for aligned playout, speech resumption and dropped video."""
 
 import asyncio
+import contextlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +12,27 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "hosted"))
 from media import GPU, Playout
 from recognizer import HindiGPU
+from listening import listening_frames
+from prepare_listening import publish
+
+
+def poses():
+    with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
+        Path("asha.png").write_bytes(b"test-portrait")
+        assert listening_frames("asha.png",16,25) is None
+        Path("takes").mkdir()
+        take = np.memmap("takes/asha-89.rgb",dtype=np.uint8,mode="w+",shape=(68,512,512,3))
+        take[:,0,0,0] = np.arange(len(take))
+        take.flush()
+        del take
+        publish("asha",89,2,65)
+        blocks = listening_frames("asha.png",16,25)
+        assert [block[0,0,0,0] for block in blocks]==[2,18,34,50]
+        del blocks
+        assert len(list(listening_frames("asha.png",8,22)))==7
+        assert len(list(listening_frames("asha.png",16,8)))==1
+        Path("asha.png").write_bytes(b"different-portrait")
+        assert listening_frames("asha.png",16,25) is None
 
 
 class Call:
@@ -145,6 +168,7 @@ async def media():
 
 
 if __name__ == "__main__":
+    poses()
     asyncio.run(speech())
     asyncio.run(media())
     print("PASS · pause, resumption, single final, aligned audio/video and late frame discard")

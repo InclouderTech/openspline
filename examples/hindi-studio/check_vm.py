@@ -29,6 +29,7 @@ async def test():
         os.chdir(folder)
         try:
             root = Path(folder)
+            sys.path.insert(0, str(BASE/"hosted"))
             for name in ("web.py","login.html"):
                 shutil.copy(BASE/"private"/name,root/name)
             shutil.copy(BASE/"hosted/room.html",root/"room.html")

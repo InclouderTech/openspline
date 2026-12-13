@@ -12,6 +12,7 @@ from pathlib import Path
 from aiohttp import web
 from session import serve
 from local import LocalCall
+from listening import portrait_id
 
 HERE = Path(__file__).resolve().parent
 LIMIT = int(os.environ["ROOM_EXPIRES"])
@@ -64,6 +65,11 @@ class App:
                       voiceSaved=bool(getattr(self.local,"saved",None)),
                       expires=LIMIT, idle=IDLE, liteOnly=bool(os.getenv("ONLY_LITE")))
         doc = (HERE/"room.html").read_text().replace("__ROOM_CONFIG__",json.dumps(config))
+        for face in ("asha","maya"):
+            if Path(face+".png").is_file():
+                preview = Path("listening") / (portrait_id(face+".png") + ".b64")
+                if preview.is_file():
+                    doc = doc.replace("__PREVIEW_" + face.upper() + "__",preview.read_text())
         if Path("brain.sock").is_symlink():
             doc = doc.replace("const openAI=false;", "const openAI=true;")
         return web.Response(text=doc,content_type="text/html")

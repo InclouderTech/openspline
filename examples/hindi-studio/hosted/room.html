@@ -39,7 +39,7 @@ button:disabled{opacity:.55;cursor:wait}button.primary{background:#006c5e;color:
 <header><strong>OpenSpline</strong><small>AWS Mumbai · Private Hindi call</small></header>
 <main>
 <aside>
- <div class="scene"><img id="portrait" alt="Avatar portrait"><video hidden id="video" autoplay playsinline></video><div id="state" role="status">Ready to connect</div></div>
+ <div class="scene"><img id="portrait" alt="Avatar portrait"><video hidden id="preview" autoplay muted loop playsinline aria-hidden="true"></video><video hidden id="video" autoplay playsinline></video><div id="state" role="status">Ready to connect</div></div>
  <div class="fine" id="profile">Pipecat · WebRTC · 512 × 512</div>
 </aside>
 <section>
@@ -94,7 +94,19 @@ if(cfg.onVm){
  $('provider').replaceChildren(new Option('Cartesia · Sonic','cartesia'),new Option('Priyamvada · local','turbo'));
  $('expiry').before(Object.assign(document.createElement('p'),{className:'fine',textContent:'Pipecat · '+(openAI?'OpenAI GPT-4.1 mini':'Qwen · on VM')+' · Whisper · WebRTC'}));
 }
-$('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];};
+const previews={asha:'__PREVIEW_ASHA__',maya:'__PREVIEW_MAYA__'};
+let previewURL;
+function showPreview(){
+ const player=$('preview'),data=previews[$('face').value];
+ show('preview',false);
+ if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}
+ if(!cfg.onVm||!data||data.startsWith('__')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+ previewURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+ player.muted=true;player.src=previewURL;
+ player.play().then(()=>{if($('video').hidden)show('preview',true);}).catch(()=>{});
+}
+$('face').onchange=()=>{const name=$('face').value;text('heading',name==='asha'?'Talk to Asha':'Talk to Maya');$('portrait').src=cfg[name];showPreview();};
 $('face').onchange();
 $('provider').onchange=()=>{
  const enter=$('provider').value==='cartesia';
@@ -123,6 +135,7 @@ function closeCall(c,why=''){
  c.pc?.close();c.mic?.getTracks().forEach(t=>t.stop());c.audio?.close();
  $('video').srcObject=null;$('key').value='';$('line').value='';
  show('portrait',true);show('video',false);show('active',false);show('setup',true);
+ showPreview();
  state('Call ended');text('msg',why);text('profile','Pipecat · WebRTC · 512 × 512');
 }
 function say(c,role,value){
@@ -216,7 +229,7 @@ async function start(){
          };
          video.requestVideoFrameCallback(measure);
        }
-       const reveal=()=>{if(current===c){show('video',true);show('portrait',false);}};
+       const reveal=()=>{if(current===c){show('video',true);show('portrait',false);show('preview',false);$('preview').pause();}};
        track.onunmute=reveal;
        video.onloadeddata=reveal;
      }

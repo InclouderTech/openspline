@@ -12,6 +12,7 @@ import numpy as np
 from openspline_server.native import environment
 from openspline_server.worker import GPUEngine
 from pro_live import ProLive
+from listening import listening_frames
 
 
 class Realtime(ProLive):
@@ -41,11 +42,20 @@ class Realtime(ProLive):
             print("Warm-up", block, round(opts["seconds"],3), opts["fps"], flush=True)
             if opts["fps"] >= 20 or (os.getenv("ONLY_LITE") and opts["fps"] >= 16):
                 break
+        self.listening = listening_frames(portrait, opts["block"], opts["fps"])
         return opts
 
     def render(self, pcm, opening=False):
         from scipy.signal import resample_poly
 
+        # Only the explicit silent preroll may use cached Pro motion. On the
+        # first speech request discard it, including across interruptions.
+        if self.listening is not None:
+            if not opening and not any(pcm):
+                idle = next(self.listening, None)
+                if idle is not None:
+                    return memoryview(idle).cast("B")
+            self.listening = None
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         x = resample_poly(audio, 2, 3)[:self.samples]
         pipeline = self.engine.pipeline
@@ -71,7 +81,7 @@ def run():
         model = Realtime(quality)
         model.close()
         engines[name] = model
-    path = Path("gpu.sock")
+    path = Path(os.environ.get("HINDI_RENDER_SOCKET","gpu.sock"))
     path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(str(path))
@@ -95,7 +105,8 @@ def run():
                         if len(pcm) != n:
                             break
                         rgb = model.render(pcm, opening)
-                        conn.sendall(struct.pack("<I", len(rgb)) + rgb)
+                        conn.sendall(struct.pack("<I", len(rgb)))
+                        conn.sendall(rgb)
             except Exception as exc:
                 print("GPU session closed", type(exc).__name__, flush=True)
             finally:

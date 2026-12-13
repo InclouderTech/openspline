@@ -62,7 +62,7 @@ class Room(cloud.Cloud):
         (ROOM / "auth").write_text(settings["auth"])
         files = {name:(ROOT / name).read_bytes() for name in
                  ("cloud.py", "conversation.py", "aws_speech.py", "speech.py", "asha.png")}
-        for name in ("boot.sh", "renderer.py", "session.py", "media.py", "recognizer.py", "turbo.py"):
+        for name in ("boot.sh", "renderer.py", "listening.py", "session.py", "media.py", "recognizer.py", "turbo.py"):
             files[name] = (ROOT / "hosted" / name).read_bytes().replace(b"\r\n", b"\n")
         if os.getenv("STUDIO_MAYA"):
             files["maya.png"] = Path(os.environ["STUDIO_MAYA"]).read_bytes()
