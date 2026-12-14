@@ -8,11 +8,11 @@ import secrets
 import time
 
 from aiohttp import web
-from engine import APP, ASSETS, LOOKS, SAMPLES, Fitting, decode
+from engine import APP, ASSETS, LOOKS, SAMPLES, MENS, Fitting, decode
 
 LIMIT = 10*1024*1024
 SESSION = "__Host-fitting"
-IMAGES = {f"{k}.jpg" for k in ("person",*SAMPLES)} | {f"{k}-result.jpg" for k in SAMPLES}
+IMAGES = {f"{k}.jpg" for k in ("person","man",*SAMPLES)} | {f"{k}-result.jpg" for k in SAMPLES}
 STATIC = {"index.html":"text/html","style.css":"text/css","app.js":"text/javascript"}
 
 
@@ -108,7 +108,7 @@ class Studio:
         try:
             async for part in await request.multipart():
                 field=getattr(part,"name",None)
-                if field not in ("person","garment","preset","category","kind") or field in content:
+                if field not in ("person","garment","preset","category","kind","model") or field in content:
                     raise web.HTTPBadRequest()
                 file=field in ("person","garment")
                 buf=bytearray()
@@ -127,7 +127,8 @@ class Studio:
         return content
 
     def process(self, data):
-        person=decode(BytesIO(data["person"]) if "person" in data else ASSETS/"person.png")
+        male = data.get("model")=="man" or data.get("preset") in MENS
+        person=decode(BytesIO(data["person"]) if "person" in data else ASSETS/("man.png" if male else "person.png"))
         item=decode(BytesIO(data["garment"]) if "garment" in data else ASSETS/(data["preset"]+".png"))
         return self.engine.render(person,item,data["category"],data["kind"],secrets.randbits(30))
 

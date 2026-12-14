@@ -8,7 +8,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 APP = Path(__file__).resolve().parent
 HOME = APP.parent
 SAMPLES = {"dress": "one-pieces", "rose": "one-pieces", "indigo": "one-pieces",
-           "top": "tops", "pants": "bottoms"}
+           "top": "tops", "pants": "bottoms", "kurta": "one-pieces", "polo": "tops"}
+MENS = {"polo", "kurta"}
 ASSETS = APP / "assets"
 LOOKS = HOME / "looks"
 Image.MAX_IMAGE_PIXELS = 24_000_000
@@ -62,14 +63,15 @@ class Fitting:
 
     def prepare(self):
         LOOKS.mkdir(mode=0o700,exist_ok=True)
-        for asset in ("person", *SAMPLES):
+        for asset in ("person", "man", *SAMPLES):
             picture = decode(ASSETS/(asset+".png"))
             (LOOKS/(asset+".jpg")).write_bytes(jpeg(picture))
         for asset, category in SAMPLES.items():
             out = LOOKS/(asset+"-result.jpg")
             if not out.exists():
-                seed = 17 if asset=="dress" else 42
-                result = self.render(decode(ASSETS/"person.png"),decode(ASSETS/(asset+".png")),category,"flat-lay",seed)
+                seed = 17 if asset in {"dress","kurta"} else 42
+                subject = "man.png" if asset in MENS else "person.png"
+                result = self.render(decode(ASSETS/subject),decode(ASSETS/(asset+".png")),category,"flat-lay",seed)
                 out.with_suffix(".part").write_bytes(result)
                 out.with_suffix(".part").replace(out)
 

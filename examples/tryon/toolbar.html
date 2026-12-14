@@ -8,10 +8,23 @@
  </div>
 </header>
 <div id="status" class="pill" role="status">Loading body tracking…</div>
+<div id="collections" role="group" aria-label="Collection">
+ <button id="women" aria-pressed="true">Women</button>
+ <button id="men" aria-pressed="false">Men</button>
+</div>
+<div id="fitOptions">
+ <label for="ease">Adjust width</label>
+ <input type="range" min="85" max="129" step="1" value="104" id="ease">
+ <output for="ease" id="widthText">104%</output>
+</div>
+<div id="personal" hidden>
+ <button id="review">View fitted photo</button>
+ <button id="clearFit">Clear fit</button>
+</div>
 <dialog id="sign">
  <form id="login">
   <h2>Private fitting</h2>
-  <p>Enter your Asha and Maya call code. A three-second countdown starts after you unlock. Only the final photo goes through Cloudflare to the Mumbai GPU. The app processes it in memory.</p>
+  <p>Enter your Asha and Maya call code. Stand facing forward with your arms slightly apart. After three seconds one photo goes through Cloudflare to the Mumbai GPU. Your video stays on this device. Stopping video clears your fits.</p>
   <label>Private call code<input id="code" type="password" autocomplete="off" required maxlength="64"></label>
   <p id="loginError" role="alert"></p>
   <div class="modal-actions"><button type="button" class="btn secondary" id="cancel">Cancel</button><button class="btn" type="submit">Unlock &amp; capture</button></div>

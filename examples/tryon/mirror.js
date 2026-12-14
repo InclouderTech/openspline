@@ -1,46 +1,60 @@
 // Added to the pinned kiosk frontend by kiosk.py. Camera frames remain local
 // until the user signs in and requests a single full-resolution snapshot.
-const model = new Image();
-model.src = '/looks/person.jpg';
 const status = text => $('status').textContent = text;
 const post = (path, data) => fetch(path, {
   method:'POST', headers:{'Content-Type':'application/json','X-Fitting':'1'},
   body: JSON.stringify(data)
 });
-let detector, stream, lastPose, samplePose, request, starting = false, signed = false, tracking = false;
+let detector, stream, lastPose, request, starting = false, signed = false, tracking = false;
 let fileURL, skeleton, lastSeen=0, direction=0, heldSince=0, latched=false;
 const playing = () => Boolean(stream || fileURL);
 $('controls').appendChild($('switchTip'));
 
-// The three studio products are photographed on light backdrops. Compute alpha
-// once for the preview texture. Keep the original RGB product for GPU inference.
-function texture(img) {
-  const surface = document.createElement('canvas');
-  surface.width = 512;
-  surface.height = Math.round(img.naturalHeight * 512 / img.naturalWidth);
-  const g = surface.getContext('2d');
-  g.drawImage(img,0,0,surface.width,surface.height);
-  const rgba = g.getImageData(0,0,surface.width,surface.height);
-  const d = rgba.data;
-  for(let i=0;i<d.length;i+=4) {
-    const low = Math.min(d[i],d[i+1],d[i+2]);
-    d[i+3] = (209-low)*14;
-  }
-  g.putImageData(rgba,0,0);
-  // The upstream renderer expects image intrinsic pixel dimensions.
-  surface.naturalWidth = surface.width;
-  surface.naturalHeight = surface.height;
-  return surface;
+let allPieces=[], collection=new URLSearchParams(location.search).get('collection')==='men'?'men':'women';
+const studioFits=new Map(), myFits=new Map(), easeByPiece=new Map();
+const activeFit=()=>myFits.get(state.current?.garment.id) || studioFits.get(state.current?.garment.id);
+let cameraSession=0;
+$('controls').prepend($('collections'));
+$('capture').before($('fitOptions'));
+$('capture').after($('personal'));
+$('ease').oninput=()=>{
+  $('widthText').textContent=$('ease').value+'%';
+  easeByPiece.set(state.current.garment.id,Number($('ease').value));
+};
+function updateInfo(){
+  if(!state.current)return;
+  const mine=myFits.has(state.current.garment.id);
+  $('personal').hidden=!mine || !playing();
+  $('fitOptions').hidden=!playing();
+  $('note').textContent=playing()?(mine?'Your fit · Tracked video':'Live preview · Fit to me sends one frame to AWS'):'Sample model · AI photo';
+  if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
+  $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
+  $('widthText').textContent=$('ease').value+'%';
 }
+function selectCollection(value){
+  if(state.busy || !allPieces.length)return;
+  collection=value;
+  $('women').setAttribute('aria-pressed',String(value==='women'));
+  $('men').setAttribute('aria-pressed',String(value==='men'));
+  document.querySelector('.home').href=value==='men'?'/?collection=men':'/';
+  state.garments=allPieces.filter(g=>g.collection===value);
+  const ids=new Set(state.garments.map(g=>g.id));
+  for(const btn of document.querySelectorAll('.item'))btn.hidden=!ids.has(btn.dataset.id);
+  $('carousel').classList.toggle('short',value==='men');
+  choose(state.garments[0].id);
+}
+$('women').onclick=()=>selectCollection('women');
+$('men').onclick=()=>selectCollection('men');
 
 function choose(id) {
   if(state.busy) return;
   selectGarment(id);
   state.smoothed = null;
   document.querySelectorAll('.item').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.id===id)));
-  if(lastPose) draw();
+  updateInfo();
+  if(!playing())sample();
+  else if(lastPose) draw();
 }
-
 function next(step) {
   const n=state.garments.length;
   const i=state.garments.indexOf(state.current.garment);
@@ -85,84 +99,15 @@ function track(pose,now) {
   return skeleton;
 }
 
-// Bend a dress along the torso and legs. Each narrow band follows the local
-// shoulder/hip/knee angle, with reduced response at the hem during a step.
-function drape({img,garment}) {
-  const points=lastPose, W=canvas.width, H=canvas.height;
-  const pair=i=>{
-    const a=points[i], b=points[i+1];
-    return {x:W*(a.x+b.x)/2,y:H*(a.y+b.y)/2,width:W*Math.abs(a.x-b.x),
-            slope:Math.max(-.32,Math.min(.32,H*(a.y-b.y)/Math.max(1,W*(a.x-b.x))))};
-  };
-  const s=pair(11), h=pair(23), k=pair(25), a=pair(27);
-  const height=h.y-s.y;
-  if(height<.06*H || a.y<=h.y || points[11].x<=points[12].x) return;
-  const anchors=garment.overlay.anchors;
-  const sy=anchors.left_shoulder[1], end=anchors.mid_ankle[1];
-  const width=Math.max(s.width,height*.63,h.width*1.25)/(anchors.left_shoulder[0]-anchors.right_shoulder[0]);
-  const mix=(p,q,t)=>p+(q-p)*t;
-  const stride=Math.min(.12,Math.max(0,(a.width-s.width*.65)/width*.25));
-  const hipAt=sy+.325, kneeAt=mix(hipAt,end,.5);
-  const footX=mix(h.x,a.x,.66);
-  const midX=mix(h.x,footX,.5);
-  const kneeX=midX+Math.max(-width*.065,Math.min(width*.065,(k.x-midX)*.36));
-  const rows=[
-    [sy,s.x,s.y,width,s.slope],
-    [hipAt,h.x,h.y,Math.max(width,h.width*3.4),h.slope*.45],
-    [kneeAt,kneeX,mix(h.y,a.y,.5),width*(1+stride*.75),h.slope*.12],
-    [end,footX,a.y,width*(1+stride),0]
-  ];
-  let j=0;
-  const line=t=>{
-    while(j<2 && t>rows[j+1][0]) j++;
-    const lo=rows[j], hi=rows[j+1], f=(t-lo[0])/(hi[0]-lo[0]);
-    const l=rows[Math.max(0,j-1)][1], r=rows[Math.min(3,j+2)][1];
-    const x=f<0 || f>1 ? mix(lo[1],hi[1],f) :
-      mix(lo[1],hi[1],f*f*(3-2*f)) + .5*f*(1-f)*((1-f)*(hi[1]-l)-f*(r-lo[1]));
-    return [x,mix(lo[2],hi[2],f),mix(lo[3],hi[3],f),mix(lo[4],hi[4],f)];
-  };
-  ctx.save();
-  const steps=96;
-  let from=line(0);
-  for(let i=0;i<steps;i++) {
-    const to=line((i+1)/steps), [x,y,w,tilt]=from;
-    const dy=to[1]-y;
-    if(dy>0) {
-      const overlap=.95+Math.abs(to[3]*to[2]-tilt*w)/2;
-      ctx.setTransform(1,tilt,(to[0]-x)/dy,1,x,y);
-      ctx.drawImage(img,0,i*img.height/steps,img.width,img.height/steps,
-                    -w/2,0,w,dy+overlap);
-    }
-    from=to;
-  }
-  ctx.restore();
-  // Foreground forearms and hands should be visible when crossing the skirt.
-  if(playing()) {
-    for(const side of [0,1]) {
-      const elbow=points[13+side], wrist=points[15+side], hand=points[19+side];
-      if(elbow.visibility<.72 || wrist.visibility<.72 || hand.visibility<.58 || wrist.z>points[23+side].z+.04) continue;
-      const path=new Path2D();
-      const radius=width*.029;
-      for(const [from,to] of [[elbow,wrist],[wrist,hand]]) {
-        for(let j=0;j<=15;j++) {
-          const x=W*mix(from.x,to.x,j/15), y=H*mix(from.y,to.y,j/15);
-          path.moveTo(x+radius,y); path.arc(x,y,radius,0,2*Math.PI);
-        }
-      }
-      ctx.save(); ctx.clip(path); ctx.drawImage(video,0,0,W,H); ctx.restore();
-    }
-  }
-}
-
+// Draw a fitted garment using the same pose data that drives gesture controls.
 function draw() {
-  ctx.drawImage(playing() ? video : model, 0,0,canvas.width,canvas.height);
+ctx.drawImage(video, 0,0,canvas.width,canvas.height);
   updateAnchors(lastPose);
-  if(state.current && state.smoothed) {
-    if(state.current.garment.category==='one-pieces') drape(state.current);
-    else drawGarment(ctx,state.current,state.smoothed);
+  if(state.current && state.smoothed && lastPose) {
+    wear(activeFit()?.look,lastPose,Number($('ease').value)/100);
   }
   if(playing()) {
-    tracking = !!state.smoothed && [11,12,23,24,27,28].every(i=>{
+    tracking = !!state.smoothed && lastPose[11].x>lastPose[12].x && [11,12,23,24,27,28].every(i=>{
       const p = lastPose?.[i];
       return p && p.visibility>.45 && p.x>0 && p.x<1 && p.y>0 && p.y<.995;
     });
@@ -177,15 +122,12 @@ function sample() {
   $('progress').firstElementChild.style.width='0%';
   canvas.classList.remove('mirror');
   canvas.width = 600; canvas.height = 900;
-  ctx.drawImage(model,0,0,600,900);
-  state.smoothed = null;
-  if(detector && !samplePose) samplePose = detector.detectForVideo(canvas,performance.now()).landmarks?.[0];
-  lastPose = samplePose;
-  if(lastPose) draw();
-  else $('hint').classList.add('hidden');
+const still=studioFits.get(state.current?.garment.id)?.image;
+  if(still)ctx.drawImage(still,0,0,600,900);
+  lastPose=null; state.smoothed=null;
+  $('hint').classList.add('hidden');
   $('capture').disabled = !state.current;
-  $('capture').textContent = 'View AI photo';
-  $('note').textContent = lastPose ? 'Sample model · 2D overlay' : 'Sample model';
+  updateInfo();
   $('fps').textContent = '';
 }
 
@@ -209,13 +151,18 @@ function frame(now) {
 }
 
 function stop(restore=true) {
+  cameraSession++;
+  myFits.clear();
+  $('personal').hidden=true;
+  $('result-img').removeAttribute('src'); $('download').removeAttribute('href');
+  if($('sign').open)$('sign').close();
   cancelAnimationFrame(request);
   stream?.getTracks().forEach(t=>t.stop()); stream = null;
   if(fileURL) { video.pause(); video.removeAttribute('src'); URL.revokeObjectURL(fileURL); fileURL=null; }
   video.srcObject = null; state.lastVideoTime = -1; tracking = false;
   $('openFile').disabled=false;
   $('camera').textContent = 'Start camera';
-  if(restore && model.naturalWidth) sample();
+  if(restore && state.current) sample();
 }
 $('camera').onclick = () => begin();
 $('openFile').onclick = () => $('movie').click();
@@ -224,8 +171,9 @@ $('movie').onchange = e => {
   if(file) begin(file);
 };
 async function begin(file) {
-  if(state.busy || starting) return;
+  if(starting) return;
   if(playing()) { stop(); status(''); return; }
+  if(state.busy) return;
   if(!detector) { status('Body tracking is loading. If it fails, open Photo studio.'); return; }
   starting = true;
   $('openFile').disabled = $('camera').disabled = $('capture').disabled = true;
@@ -243,8 +191,7 @@ async function begin(file) {
     if(stream) stream.getVideoTracks()[0].onended = () => stop();
     canvas.classList.add('mirror');
     $('camera').textContent = file?'Stop video':'Stop camera';
-    $('capture').textContent = 'Capture & render';
-    $('note').textContent = 'Live 2D overlay · Capture sends one photo to AWS';
+    updateInfo();
     status(''); fpsFrames=0; fpsStart=performance.now();
     state.smoothed = null;
     request = requestAnimationFrame(frame);
@@ -254,7 +201,7 @@ async function begin(file) {
   } finally { starting=false; $('camera').disabled=false; }
 };
 window.addEventListener('pagehide',()=>stop(false));
-document.addEventListener('visibilitychange',()=>{if(document.hidden && playing() && !state.busy) stop();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden && playing()) stop();});
 
 function session(active) { signed=active; $('logout').hidden=!active; }
 $('logout').onclick = async () => {
@@ -295,16 +242,22 @@ async function capture() {
   if(!signed) {
     $('loginError').textContent=''; $('sign').showModal(); $('code').focus(); return;
   }
+  const sessionAtStart=cameraSession;
+  const garment=state.current.garment;
   state.busy=true;
-  $('camera').disabled=$('capture').disabled=true;
+  $('capture').disabled=true;
+  $('personal').hidden=true;
+  $('women').disabled=$('men').disabled=true;
+  $('carousel').inert=true;
   try {
     for(let n=COUNTDOWN_SECONDS;n>0;n--) {
       $('countdown').textContent=n; $('countdown').classList.remove('hidden');
       await sleep(1000);
     }
     $('countdown').classList.add('hidden');
+    if(sessionAtStart!==cameraSession)return;
     if(!playing() || !tracking || document.hidden) {
-      state.busy=false; status('Capture cancelled. Keep your whole body visible.'); return;
+      status('Capture cancelled. Keep your whole body visible.'); return;
     }
     status(''); flash();
     const crop=portraitCrop();
@@ -314,20 +267,45 @@ async function capture() {
       crop.x=Math.max(0,Math.min(canvas.width-crop.w,Math.round(cx-crop.w/2)));
     }
     const person=frameToDataURL(video,crop);
-    stop(); $('capture').disabled=true;
-    showResult({loading:true});
+    $('capture').textContent='Fitting on GPU…';
+    status('Fitting one frame. You can keep moving.');
     const r=await post('/api/tryon',{garment_id:id,person_image:person});
-    if(r.status===401) { session(false); throw Error('Session expired. Start the camera and sign in again.'); }
+    if(sessionAtStart!==cameraSession)return;
+    if(r.status===401) { session(false); throw Error('Session expired. Select Fit to me to sign in again.'); }
     if(!r.ok) throw Error('Could not generate this look. Try again in a few seconds.');
     const data=await r.json();
-    showResult({image:data.image});
+    const image=new Image();
+    image.src=data.image;
+    await image.decode();
+    if(sessionAtStart!==cameraSession)return;
+    const look=buildLook(image,data.fit,garment);
+    if(!look) {
+      status('Could not track this pose. Face forward with arms apart and retry.');
+      showResult({image:data.image});
+    } else {
+      myFits.set(id,{look,image});
+      easeByPiece.delete(id);
+      status('Your fit is ready.');
+      setTimeout(()=>{if($('status').textContent==='Your fit is ready.')status('');},2400);
+    }
   } catch(err) {
-    showResult({error:err.message || 'Could not render this look.'});
+    if(sessionAtStart===cameraSession) status(err.message || 'Could not render this look.');
   } finally {
-    $('camera').disabled=false;
+    state.busy=!$('result').classList.contains('hidden');
+    $('women').disabled=$('men').disabled=false;
+    $('carousel').inert=false;
+    $('capture').disabled=playing()?!tracking:false;
+    updateInfo();
     $('countdown').classList.add('hidden');
   }
 }
+$('review').onclick=()=>{
+  const fit=myFits.get(state.current.garment.id);
+  if(fit && !state.busy) { state.busy=true; showResult({image:fit.image.src}); }
+};
+$('clearFit').onclick=()=>{
+  myFits.delete(state.current.garment.id);easeByPiece.delete(state.current.garment.id);updateInfo();
+};
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
@@ -336,7 +314,7 @@ window.addEventListener('keydown',e=>{
     if(e.key==='Escape' && !$('result').classList.contains('hidden')) $('close').click();
     return;
   }
-  if(!state.current) return;
+  if(!state.current || e.target===$('ease')) return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft') {
     const i=state.garments.indexOf(state.current.garment);
     choose(state.garments[(i+(e.key==='ArrowRight'?1:-1)+state.garments.length)%state.garments.length].id);
@@ -347,11 +325,17 @@ window.addEventListener('keydown',e=>{
 async function start() {
   $('camera').disabled=true;
   fetch('/session').then(r=>r.json()).then(s=>session(s.signedIn)).catch(()=>session(false));
-  await Promise.all([model.decode(),loadCatalog()]);
-  choose(state.garments[0].id); sample();
+  await loadCatalog();
+  allPieces=state.garments;
+  await Promise.all(allPieces.map(async garment=>{
+    const image=new Image();
+    image.src='/looks/'+garment.id+'-result.jpg';
+    await image.decode();
+    studioFits.set(garment.id,{image,look:buildLook(image,garment.fit,garment)});
+  }));
+  selectCollection(collection);
   detector=await loadPose();
-  sample();
-  status(lastPose ? '' : 'Start your camera to try the live overlay.');
+  status('');
   $('openFile').disabled=$('camera').disabled=false;
 }
 start().catch(err=>{

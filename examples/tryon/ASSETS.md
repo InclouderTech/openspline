@@ -25,3 +25,15 @@ Premium Indian boutique catalog product photograph. One gorgeous ruby red full l
 ## [indigo.png](assets/indigo.png)
 
 Luxury fashion store catalog photo. A single sophisticated midnight indigo A-line ankle-length summer maxi dress. Round neckline, short fitted sleeves, defined fitted waist with a matching slim belt, flowing long flared skirt. Bold, rich cobalt cornflower and muted lilac oversize botanical print on dark indigo cotton with elegant draped folds and texture. Straight symmetrical front view, ghost mannequin with no human or mannequin visible, no hanger, no text. Vertical 2:3 composition. Entire garment in frame, occupies 92 percent of frame height, centered. Clean pure white seamless background, no cast shadow. Premium e-commerce lighting.
+
+## [man.png](assets/man.png)
+
+Photorealistic full-length premium Indian menswear boutique catalog photo, vertical 2:3. Exactly one fictional 31-year-old Indian man with warm medium brown skin, relaxed friendly expression, short dark hair, neatly trimmed stubble, average slim build, broad shoulders. Fully clothed wearing a plain fitted light stone gray crewneck short-sleeve T-shirt tucked into dark navy straight chino trousers, plain brown leather loafers. Standing upright facing the camera, symmetric, arms down at his sides angled slightly outward, enough air between torso and forearms to see the entire shirt and the trousers unobstructed. Both hands visible, feet naturally apart. Entire body head to toe centered with 5 percent margin above head and under shoes. Floor and background seamless warm light stone grey cyclorama, soft daylight from upper left, editorial realism, gentle contact shadows. Sharp face, natural skin and fabric. No text, no logo or props. A single photograph.
+
+## [kurta.png](assets/kurta.png)
+
+Indian menswear catalog product photo of a single men's midnight petrol blue linen cotton kurta with a small band collar, long sleeves, authentic matte tonal woven jacquard and tasteful thin antique gold embroidery on the placket and collar. Straight cut to just above the knee, small side slits, straight hem. Balanced front-facing e-commerce studio photo, vertical 2:3, invisible mannequin. Entire garment in frame, arms hanging straight down slightly angled out. Clean pure white even background. Premium garment textile details with natural soft shadows. No visible mannequin, person, accessories, hanger or text.
+
+## [polo.png](assets/polo.png)
+
+A single premium men's forest green knit polo shirt, short sleeves, ribbed collar, two earth toned buttons, narrow cream contrast double tipping on cuffs and collar. Premium menswear product photo, natural fabric folds, realistic texture. Vertical 2:3 perfect frontal view, symmetric, laid out straight. Ghost mannequin with no visible body or mannequin. Sleeves spread slightly to sides. Show entire shirt in frame on pure white, evenly lit studio background. No other garments, accessories, hanger, logo or text.

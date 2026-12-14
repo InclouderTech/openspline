@@ -1,13 +1,15 @@
 """Connect Manuj Mehrotra's Virtual Fitting Room to the same local GPU slot as Drape."""
 import base64
 import binascii
+from contextvars import ContextVar
 import os
 import sys
 from io import BytesIO
 
 from aiohttp import web
 import httpx
-from engine import APP, HOME, ASSETS, SAMPLES, decode
+from engine import APP, HOME, ASSETS, SAMPLES, LOOKS, MENS, decode
+from fitted import describe
 
 MIRROR = HOME / "mirror"
 ROOM = MIRROR / "room"
@@ -15,6 +17,8 @@ sys.path.insert(0, str(ROOM))
 os.environ.update(TRYON_BACKEND="mock", SAVE_RESULTS="false")
 from backend import main as upstream
 from backend.tryon import TryOnBackend, TryOnError, TryOnResult
+
+fit_result = ContextVar("fit_result", default=None)
 
 # No provider credentials, external calls or disk writes for the kiosk backend.
 class LocalRender(TryOnBackend):
@@ -29,12 +33,22 @@ class LocalRender(TryOnBackend):
             raise ValueError
         person = decode(BytesIO(base64.b64decode(raw, validate=True)))
         garment = decode(ASSETS / (req.garment.id + ".png"))
-        return self.studio.engine.render(person, garment, SAMPLES[req.garment.id], "flat-lay",
-                                         17 if req.garment.id == "dress" else 42)
+        category = SAMPLES[req.garment.id]
+        data = self.studio.engine.render(person, garment, category, "flat-lay",
+                                         17 if req.garment.id in {"dress","kurta"} else 42)
+        try:
+            shape = describe(self.studio.engine.pipeline,data,category)
+        except Exception as err:
+            print("No dynamic fitting available", type(err).__name__, flush=True)
+            shape = None
+        return data,shape
 
     async def run(self, req):
         try:
-            data = await self.studio.submit(self.process, req)
+            data, shape = await self.studio.submit(self.process, req)
+            container = fit_result.get()
+            if container is not None:
+                container["fit"] = shape
         except web.HTTPConflict as err:
             raise TryOnError("Another look is rendering. Please retry shortly.") from err
         except (ValueError, binascii.Error) as err:
@@ -60,7 +74,6 @@ def frontend():
     js = "".join(parts).replace("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1", "/mirror")
     js = js.replace('  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";',
                     '  "/mirror/pose.task";')
-    js = js.replace("state.images.set(g.id, img);", "state.images.set(g.id, texture(img));")
     js = js.replace('btn.title = g.name;', 'btn.title = g.name; btn.setAttribute("aria-label",g.name);')
     js = js.replace("selectGarment(g.id);", "choose(g.id);")
     if 'https://' in js:
@@ -76,7 +89,7 @@ def frontend():
     css = (ROOM / "frontend/style.css").read_text()
     return {
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
-        "app.js": ("text/javascript", "// " + notice + "\n" + js + (APP / "mirror.js").read_text()),
+        "app.js": ("text/javascript", "// " + notice + "\n" + js + (APP / "wear.js").read_text() + "\n" + (APP / "mirror.js").read_text()),
         "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
     }
 
@@ -85,6 +98,11 @@ def mount(studio):
     upstream._backend = LocalRender(studio)
     upstream.config.TRYON_BACKEND = upstream._backend.name
     upstream._backend_error = None
+    shapes = {}
+    for key,category in SAMPLES.items():
+        result = (LOOKS / (key+"-result.jpg")).read_bytes()
+        shapes[key] = describe(studio.engine.pipeline,result,category)
+        print("Fitted preview",key,bool(shapes[key]),flush=True)
     frontend()  # Check the pinned layout before accepting requests.
     files = {"LICENSE": (ROOM / "LICENSE", "text/plain"),
              "pose.task": (MIRROR / "pose.task", "application/octet-stream"),
@@ -113,15 +131,24 @@ def mount(studio):
                 raise web.HTTPBadRequest()
         # ASGI in-process. Only three explicit routes are reachable from the web.
         transport = httpx.ASGITransport(app=upstream.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://kiosk") as client:
-            r = await client.request(request.method, request.path, content=await request.read(),
-                                     headers={"Content-Type": "application/json"})
+        extras = {}
+        token = fit_result.set(extras)
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://kiosk") as client:
+                r = await client.request(request.method, request.path, content=await request.read(),
+                                         headers={"Content-Type": "application/json"})
+        finally:
+            fit_result.reset(token)
+        if request.method=="POST" and r.status_code==200:
+            return web.json_response({**r.json(), **extras})
         if r.status_code == 422:
             raise web.HTTPBadRequest()
         if request.path == "/api/catalog":
             items = r.json()
             for item in items:
                 item["image"] = "/looks/" + item["id"] + ".jpg"
+                item["collection"] = "men" if item["id"] in MENS else "women"
+                item["fit"] = shapes[item["id"]]
             return web.json_response(items)
         return web.Response(body=r.content, status=r.status_code, content_type="application/json")
 

@@ -4,7 +4,9 @@ const names={dress:'Teal Anarkali',rose:'Ruby Bandhani',indigo:'Indigo floral',t
 const chosen=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const message=s=>$('status').textContent=s;
 const post=(path,body,json=false)=>fetch(path,{method:'POST',body,headers:{'X-Fitting':'1',...(json?{'Content-Type':'application/json'}:{})}});
-const demoPerson='/looks/person.jpg';
+names.kurta='Embroidered kurta'; names.polo='Forest polo';
+let male=new URLSearchParams(location.search).get('collection')==='men';
+let demoPerson='/looks/person.jpg';
 let item='dress',personFile,garmentFile,personURL,garmentURL,generated,auth=false,busy=false;
 function release(url){if(url)URL.revokeObjectURL(url);}
 function signed(value){auth=value;$('logout').hidden=!auth;}
@@ -23,6 +25,11 @@ function display(after){
 }
 function refresh(){
  release(generated);generated=null;
+ demoPerson=male?'/looks/man.jpg':'/looks/person.jpg';
+ chosen($('women'),!male);chosen($('men'),male);
+ document.querySelector('a[href^="/mirror/"]').href='/mirror/'+(male?'?collection=men':'');
+ for(const el of document.querySelectorAll('.piece'))el.hidden=male!==['polo','kurta'].includes(el.dataset.key);
+ document.querySelector('.rack').classList.toggle('mens',male);
  $('portrait').src=personURL||demoPerson;
  $('photoName').textContent=personURL?'Your photo':'Sample model';
  $('useSample').hidden=!personURL;
@@ -69,7 +76,7 @@ document.querySelectorAll('dialog .close').forEach(el=>el.onclick=()=>el.closest
 $('reset').onclick=()=>{
  if(busy)return;
  $('category').value='one-pieces';$('kind').value='flat-lay';
- usePerson(null);usePiece('dress');
+ usePerson(null);usePiece(male?'kurta':'dress');
 };
 $('logout').onclick=async()=>{
  try{
@@ -102,6 +109,7 @@ async function generate(){
  if(bundled()){$('personFile').click();return;}
  if(!auth){ask();return;}
  const body=new FormData();
+ if(male)body.set('model','man');
  if(personFile)body.set('person',personFile,'person');
  if(garmentFile){
   body.set('garment',garmentFile,'garment');
@@ -163,4 +171,7 @@ $('snap').onclick=capture;$('timer').onclick=()=>{
 };
 window.addEventListener('pagehide',stopCamera);
 fetch('/session').then(r=>r.json()).then(s=>signed(s.signedIn)).catch(()=>signed(false));
+$('women').onclick=()=>{male=false;usePiece('dress');};
+$('men').onclick=()=>{male=true;usePiece('kurta');};
+if(male)item='kurta';
 refresh();

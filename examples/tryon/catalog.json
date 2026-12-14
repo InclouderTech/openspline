@@ -59,6 +59,20 @@
       }
     },
     {
+      "id": "kurta",
+      "name": "Embroidered kurta",
+      "category": "one-pieces",
+      "image": "kurta.jpg",
+      "overlay": {"anchors":{"left_shoulder":[0.766,0.13],"right_shoulder":[0.234,0.13],"mid_hip":[0.5,0.609]}}
+    },
+    {
+      "id": "polo",
+      "name": "Forest polo",
+      "category": "tops",
+      "image": "polo.jpg",
+      "overlay": {"anchors":{"left_shoulder":[0.79,0.24],"right_shoulder":[0.21,0.24],"mid_hip":[0.5,0.84]}}
+    },
+    {
       "id": "pants",
       "name": "Wide-leg trousers",
       "category": "bottoms",

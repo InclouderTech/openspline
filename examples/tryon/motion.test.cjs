@@ -5,7 +5,7 @@ const {readFileSync} = require('node:fs');
 const vm = require('node:vm');
 const js=readFileSync(__dirname+'/mirror.js','utf8');
 const start=js.indexOf('function gesture(');
-const end=js.indexOf('function drape(');
+const end=js.indexOf('function draw(');
 const tools=js.slice(start,end);
 
 function setup() {
@@ -54,4 +54,34 @@ test('follow a lateral step while damping small landmark movements',()=>{
   const slow=c.track(move(.51),80)[11].x;
   assert.ok(slow>.5 && slow<.509);
   assert.ok(c.track(move(.7),115)[11].x>.68);
+});
+
+const renderer=readFileSync(__dirname+'/wear.js','utf8');
+test('rotating an arm preserves both joints and the requested sleeve width',()=>{
+  let transform;
+  const c={ctx:{setTransform:(...m)=>{transform=m;}, drawImage:()=>{}}};
+  vm.runInNewContext(renderer,c);
+  c.drawSegment({},[15,5],[15,25],[200,90],[235,90],1.3);
+  const [a,b,q,r,x,y]=transform;
+  const map=(u,v)=>[a*u+q*v+x,b*u+r*v+y];
+  assert.deepEqual(map(15,5),[200,90]);
+  assert.deepEqual(map(15,25),[235,90]);
+  assert.ok(Math.abs(Math.hypot(a,b)-1.3)<1e-6);
+});
+
+test('personal fit masks exclude pixels outside the predicted garment',()=>{
+  const planes=[];
+  const g={drawImage(){}, getImageData:()=>({data:new Uint8ClampedArray(400).fill(255)}),
+           createImageData:()=>({data:new Uint8ClampedArray(400)}),
+           putImageData:({data})=>planes.push(data)};
+  const c={document:{createElement:()=>({getContext:()=>g})}};
+  vm.runInNewContext(renderer,c);
+  const joints=[[2,2],[1,4],[1,6],[7,2],[8,4],[8,6],[3,5],[3,7],[3,9],[6,5],[6,7],[6,9]];
+  const runs=[33,37,43,47,53,57];
+  c.buildLook({}, {width:10,height:10,runs,joints}, {id:'dress',category:'one-pieces'});
+  for(let i=0;i<100;i++){
+    const wanted=i%10>=3 && i%10<=6 && i>=30 && i<60;
+    assert.equal(planes.some(data=>data[4*i+3]>0),wanted);
+  }
+  assert.equal(c.buildLook({},null,{}),null);
 });

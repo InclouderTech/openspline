@@ -43,6 +43,19 @@ dialog::backdrop{background:#102c2588}
 dialog input{display:block;width:100%;border-radius:8px;border:1px solid #abbfb8;padding:12px;font-size:18px;margin-top:8px}
 dialog button{flex:1}#loginError,.error{color:#a32e13}
 .modal-card{max-height:95dvh;overflow:auto}
+#collections,#fitOptions,#personal{display:flex;align-items:center;gap:8px}
+#collections{padding:4px;background:#ebe9e2;border-radius:12px;gap:4px}
+#collections button,#personal button{flex:1;border:0;cursor:pointer;background:transparent;color:var(--fg);font:600 14px system-ui;border-radius:9px;padding:9px}
+#collections button[aria-pressed=true]{color:white;background:var(--accent)}
+#personal button{background:#e1ebe5;font-size:13px}
+#fitOptions{font-size:13px}
+#ease{accent-color:var(--accent);flex:1;min-width:50px}
+#carousel.short{grid-template-columns:repeat(2,minmax(0,1fr))}
+#carousel.short .item{height:clamp(86px,17vh,156px);aspect-ratio:auto}
+[hidden]{display:none!important}
+#controls{gap:15px;max-height:100%;overflow-y:auto}
+#stage:has(.mirror) #controls{gap:12px}
+#stage:has(.mirror) #garment-name::before{display:none}
 @media(max-width:800px){
  #stage,#stage:has(.mirror){width:94vw;grid-template-columns:minmax(0,1fr);grid-template-rows:58px minmax(0,1fr) auto 42px;gap:0}
  header{gap:4px}h1{font-size:23px;letter-spacing:-1px}.home,#camera{font-size:12px}#camera{padding:10px}
@@ -52,6 +65,10 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #stage:has(.mirror) #garment-name{font-size:24px}
  h1{display:none}.sources{gap:5px}#openFile{font-size:12px}
  #garment-name::before{display:none}
+ #stage:has(.mirror) #controls{gap:6px}
+ #collections button,#personal button{padding:5px;font-size:12px}
+ #carousel.short .item{height:clamp(55px,9dvh,95px)}
+ #stage:has(.mirror) #switchTip p{display:none}
  .pill,.pill.small{top:70px;font-size:12px}#hint{left:50%;top:28%}
  aside{gap:4px;font-size:11px}aside a,#logout{font-size:11px}
  #capture,.btn{padding:12px;font-size:15px}
@@ -63,3 +80,5 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #capture{padding:8px}.pill,.pill.small{top:56px}
  #switchTip p,#switchTip #how{display:none}#progress{margin:2px 0}#stage:has(.mirror) #garment-name{font-size:21px}
 }
+@media(max-height:740px) and (min-width:801px){#controls,#stage:has(.mirror) #controls{gap:8px}#switchTip p{font-size:12px}#garment-name{font-size:32px}#carousel.short .item{height:90px}}
+@media(max-height:690px) and (max-width:800px){#switchTip p{display:none}#controls{gap:5px}#how{display:none}#garment-name{font-size:21px}}
