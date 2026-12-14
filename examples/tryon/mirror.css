@@ -1,0 +1,65 @@
+:root{--bg:#f8f7f3;--fg:#183932;--card:#fff;--accent:#10554a;--muted:#54635e;--glass:#153830eb}
+#stage{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,1fr);grid-template-rows:76px minmax(0,1fr) 52px;gap:0 5vw;width:min(1120px,92vw);height:100dvh;margin:auto}
+header,aside{grid-column:1/-1;display:flex;align-items:center;gap:18px}
+header{justify-content:space-between;order:-1}
+aside{order:1}
+h1{font:normal 34px Georgia,serif;letter-spacing:-1.4px;margin:0}
+.home,aside a,#logout{color:var(--fg);text-decoration:none;font-weight:550;font-size:14px}
+.home:hover,aside a:hover,#logout:hover{text-decoration:underline}
+#logout{border:0;background:none;cursor:pointer}
+#canvas{width:100%;height:100%;min-height:0;object-fit:contain;transform:none;border-radius:20px;background:#e4d9cf}
+#canvas.mirror{transform:scaleX(-1);background:#172723}
+#stage:has(.mirror){grid-template-columns:minmax(0,1fr) 265px;width:95vw;gap:0 2vw}
+#controls{position:static;align-self:center;background:none;padding:0;gap:22px;align-items:stretch}
+#garment-name{font:normal clamp(34px,3.6vw,54px)/1.05 Georgia,serif;letter-spacing:-1.5px}
+#garment-name::before{content:"VIRTUAL FITTING ROOM";display:block;font:600 11px system-ui;letter-spacing:2px;color:var(--accent);margin-bottom:14px}
+#carousel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:2px;gap:5px}
+.sources{display:flex;align-items:center;gap:10px}
+#openFile{cursor:pointer;background:none;border:0;color:var(--fg);font-weight:550;padding:5px}
+#openFile:disabled{opacity:.45}
+#switchTip{font-size:14px;line-height:1.45}
+#switchTip p{font-size:13px;margin:4px 0 0;color:var(--muted)}
+#gesture{accent-color:var(--accent);margin:0 5px 0 0}
+#switchTip label{font-weight:550}
+#progress{height:4px;margin:8px 0 12px;background:#dddcd5;border-radius:4px}
+#progress span{display:block;width:0;height:100%;background:#168c6b;border-radius:4px}
+#stage:has(.mirror) .item{padding:2px;border-radius:9px}
+#stage:has(.mirror) #garment-name{font-size:32px}
+.item{width:100%;height:auto;aspect-ratio:.74;background:#eeeae4}
+.item img{mix-blend-mode:multiply}
+#capture,.btn{border-radius:12px;color:white;font-size:16px;padding:14px 18px}
+.btn.secondary{background:#e7ede8;color:var(--accent)}
+#camera{font-size:14px;padding:11px 16px}
+button:disabled{opacity:.6;cursor:wait}
+.pill,.hint{color:#fff;font-size:14px;pointer-events:none}
+.pill{top:90px;left:15px;max-width:70%}
+.pill.small{top:90px;right:auto;left:15px;color:#fff}
+#status:not(:empty)+#fps{display:none}
+#hint{font-size:15px;left:35%}
+aside{font-size:13px;color:var(--muted)}aside a{margin-left:auto;color:var(--muted);font-size:12px}
+dialog{border:0;border-radius:16px;max-width:min(420px,92vw);padding:24px;color:var(--fg)}
+dialog h2{font:normal 28px Georgia,serif;margin:0}dialog p{line-height:1.45;font-size:14px}
+dialog::backdrop{background:#102c2588}
+dialog input{display:block;width:100%;border-radius:8px;border:1px solid #abbfb8;padding:12px;font-size:18px;margin-top:8px}
+dialog button{flex:1}#loginError,.error{color:#a32e13}
+.modal-card{max-height:95dvh;overflow:auto}
+@media(max-width:800px){
+ #stage,#stage:has(.mirror){width:94vw;grid-template-columns:minmax(0,1fr);grid-template-rows:58px minmax(0,1fr) auto 42px;gap:0}
+ header{gap:4px}h1{font-size:23px;letter-spacing:-1px}.home,#camera{font-size:12px}#camera{padding:10px}
+ #controls{gap:9px;padding-top:12px}#garment-name{font-size:26px;text-align:center;letter-spacing:-.7px}
+ #carousel{width:min(350px,90vw);margin:auto}.item{height:clamp(52px,8.5dvh,85px);aspect-ratio:auto}
+ #switchTip{font-size:12px}#switchTip p{font-size:12px;margin:2px 0}#progress{margin:4px 0}
+ #stage:has(.mirror) #garment-name{font-size:24px}
+ h1{display:none}.sources{gap:5px}#openFile{font-size:12px}
+ #garment-name::before{display:none}
+ .pill,.pill.small{top:70px;font-size:12px}#hint{left:50%;top:28%}
+ aside{gap:4px;font-size:11px}aside a,#logout{font-size:11px}
+ #capture,.btn{padding:12px;font-size:15px}
+}
+@media(max-width:360px){h1{font-size:19px}.home{font-size:11px}#camera{padding:9px 6px}}
+@media(max-height:520px) and (orientation:landscape){
+ #stage,#stage:has(.mirror){grid-template-columns:minmax(0,1fr) 220px;gap:0 18px;grid-template-rows:50px minmax(0,1fr) 32px}
+ #controls{gap:6px;padding:0}#garment-name{font-size:23px}#garment-name::before{display:none}.item{height:65px}
+ #capture{padding:8px}.pill,.pill.small{top:56px}
+ #switchTip p,#switchTip #how{display:none}#progress{margin:2px 0}#stage:has(.mirror) #garment-name{font-size:21px}
+}

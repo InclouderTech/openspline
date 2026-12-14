@@ -1,0 +1,30 @@
+<header>
+ <a href="/" class="home">← Photo studio</a>
+ <h1>Live mirror</h1>
+ <div class="sources">
+  <button id="openFile" disabled>Open video</button>
+  <input type="file" id="movie" accept="video/*" hidden>
+  <button id="camera" class="btn">Start camera</button>
+ </div>
+</header>
+<div id="status" class="pill" role="status">Loading body tracking…</div>
+<dialog id="sign">
+ <form id="login">
+  <h2>Private fitting</h2>
+  <p>Enter your Asha and Maya call code. A three-second countdown starts after you unlock. Only the final photo goes through Cloudflare to the Mumbai GPU. The app processes it in memory.</p>
+  <label>Private call code<input id="code" type="password" autocomplete="off" required maxlength="64"></label>
+  <p id="loginError" role="alert"></p>
+  <div class="modal-actions"><button type="button" class="btn secondary" id="cancel">Cancel</button><button class="btn" type="submit">Unlock &amp; capture</button></div>
+ </form>
+</dialog>
+<aside>
+ <span id="note">Sample model · Live overlay</span>
+ <button id="logout" hidden>Sign out</button>
+ <a href="/mirror/LICENSE" target="_blank" rel="noopener">License</a>
+</aside>
+<div id="switchTip">
+ <span id="how">Start the camera and stand where your head and shoes are visible.</span>
+ <div id="progress"><span></span></div>
+ <label><input type="checkbox" id="gesture" checked> Hands-free switching</label>
+ <p>Hold your right hand above your shoulder for the next look, or your left for the previous one. Lower your hand to reset.</p>
+</div>

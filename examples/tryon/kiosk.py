@@ -1,0 +1,131 @@
+"""Connect Manuj Mehrotra's Virtual Fitting Room to the same local GPU slot as Drape."""
+import base64
+import binascii
+import os
+import sys
+from io import BytesIO
+
+from aiohttp import web
+import httpx
+from engine import APP, HOME, ASSETS, SAMPLES, decode
+
+MIRROR = HOME / "mirror"
+ROOM = MIRROR / "room"
+sys.path.insert(0, str(ROOM))
+os.environ.update(TRYON_BACKEND="mock", SAVE_RESULTS="false")
+from backend import main as upstream
+from backend.tryon import TryOnBackend, TryOnError, TryOnResult
+
+# No provider credentials, external calls or disk writes for the kiosk backend.
+class LocalRender(TryOnBackend):
+    name = "aws-fashn-v1.5"
+
+    def __init__(self, studio):
+        self.studio = studio
+
+    def process(self, req):
+        prefix, _, raw = req.person_image.partition(",")
+        if prefix != "data:image/jpeg;base64" or req.garment.id not in SAMPLES:
+            raise ValueError
+        person = decode(BytesIO(base64.b64decode(raw, validate=True)))
+        garment = decode(ASSETS / (req.garment.id + ".png"))
+        return self.studio.engine.render(person, garment, SAMPLES[req.garment.id], "flat-lay",
+                                         17 if req.garment.id == "dress" else 42)
+
+    async def run(self, req):
+        try:
+            data = await self.studio.submit(self.process, req)
+        except web.HTTPConflict as err:
+            raise TryOnError("Another look is rendering. Please retry shortly.") from err
+        except (ValueError, binascii.Error) as err:
+            raise TryOnError("Retake the photo with your entire body in frame.") from err
+        return TryOnResult(image="data:image/jpeg;base64," + base64.b64encode(data).decode(),
+                           backend=self.name)
+
+
+def frontend():
+    # Adapt the pinned Apache-2.0 front end. Keep its pose solver, smoothing,
+    # image transforms, controls and capture helpers. Handle camera consent locally.
+    original = (ROOM / "frontend/app.js").read_text()
+    def section(first, end):
+        return original[original.index(first):original.index(end, original.index(first))]
+    parts = [
+        section("import {", "async function main()"),
+        section("async function loadPose", "async function startCamera"),
+        section("async function loadCatalog", "function loop("),
+        section("function tickFps", "function render()"),
+        section("function updateAnchors", "async function capture()"),
+        section("function portraitCrop", "// ---------------------------------------------------------------- input"),
+    ]
+    js = "".join(parts).replace("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1", "/mirror")
+    js = js.replace('  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";',
+                    '  "/mirror/pose.task";')
+    js = js.replace("state.images.set(g.id, img);", "state.images.set(g.id, texture(img));")
+    js = js.replace('btn.title = g.name;', 'btn.title = g.name; btn.setAttribute("aria-label",g.name);')
+    js = js.replace("selectGarment(g.id);", "choose(g.id);")
+    if 'https://' in js:
+        raise RuntimeError("Unexpected external endpoint in live mirror")
+    notice = "Adapted from MANUJMEHROTRA/real_time_model (Apache 2.0, /mirror/LICENSE). Modified for AWS hosting, local assets, camera consent and rendering."
+    html = (ROOM / "frontend/index.html").read_text()
+    html = html.replace('<head>', '<head>\n  <link rel="icon" href="data:,">')
+    html = html.replace('<div id="status" class="pill">Starting camera…</div>',
+                        (APP / "toolbar.html").read_text())
+    html = html.replace('Step back so your shoulders and hips are in view', 'Face forward with head and shoes in frame')
+    html = html.replace('Try it on', 'View AI photo')
+    html = html.replace('Creating your look… this can take up to a minute', 'Creating your look on the Mumbai GPU…')
+    css = (ROOM / "frontend/style.css").read_text()
+    return {
+        "": ("text/html", "<!-- " + notice + " -->\n" + html),
+        "app.js": ("text/javascript", "// " + notice + "\n" + js + (APP / "mirror.js").read_text()),
+        "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
+    }
+
+
+def mount(studio):
+    upstream._backend = LocalRender(studio)
+    upstream.config.TRYON_BACKEND = upstream._backend.name
+    upstream._backend_error = None
+    frontend()  # Check the pinned layout before accepting requests.
+    files = {"LICENSE": (ROOM / "LICENSE", "text/plain"),
+             "pose.task": (MIRROR / "pose.task", "application/octet-stream"),
+             "vision_bundle.mjs": (MIRROR / "vision_bundle.mjs", "text/javascript")}
+    for wasm in (MIRROR / "wasm").glob("vision_wasm*"):
+        if wasm.suffix in {".wasm", ".js"}:
+            files["wasm/" + wasm.name] = (wasm, "application/wasm" if wasm.suffix == ".wasm" else "text/javascript")
+
+    async def page(request):
+        name = request.path[len("/mirror/"):]
+        if name in {"", "style.css", "app.js"}:
+            mime, content = frontend()[name]
+            return web.Response(text=content, content_type=mime)
+        if name in files:
+            path, mime = files[name]
+            response = web.FileResponse(path)
+            response.content_type = mime
+            return response
+        raise web.HTTPNotFound()
+
+    async def api(request):
+        if request.method == "POST":
+            if not studio.authorized(request):
+                raise web.HTTPUnauthorized()
+            if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 4_000_000:
+                raise web.HTTPBadRequest()
+        # ASGI in-process. Only three explicit routes are reachable from the web.
+        transport = httpx.ASGITransport(app=upstream.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://kiosk") as client:
+            r = await client.request(request.method, request.path, content=await request.read(),
+                                     headers={"Content-Type": "application/json"})
+        if r.status_code == 422:
+            raise web.HTTPBadRequest()
+        if request.path == "/api/catalog":
+            items = r.json()
+            for item in items:
+                item["image"] = "/looks/" + item["id"] + ".jpg"
+            return web.json_response(items)
+        return web.Response(body=r.content, status=r.status_code, content_type="application/json")
+
+    studio.app.router.add_get("/mirror/{name:.*}", page)
+    studio.app.router.add_get("/api/health", api)
+    studio.app.router.add_get("/api/catalog", api)
+    studio.app.router.add_post("/api/tryon", api)

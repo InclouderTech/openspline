@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8f7f2">
+<title>Drape · Virtual fitting room</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+ <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></symbol>
+ <symbol id="camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+ <symbol id="hanger" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 1 5 2l-2 2v1L2 17q-1 2 1 2h18q2 0 1-2l-10-6"/></symbol>
+ <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3q0 9 9 10-9 0-9 9 0-9-9-9 9-1 9-10ZM19 1v7m-3.5-3.5h7"/></symbol>
+ <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+</svg>
+<header><div class="brand"><svg><use href="#hanger"/></svg>Drape</div><div class="links">
+<a class="link" href="/mirror/">Live mirror</a><button id="reset" class="link">Reset</button><button id="guide" class="link"><svg><use href="#info"/></svg>Photo tips</button><button id="logout" hidden class="link">Sign out</button>
+</div></header>
+<main>
+ <section class="visual" aria-label="Fitting preview">
+  <div class="canvas">
+   <img id="view" src="/looks/dress-result.jpg" alt="Full-body try-on of the teal Anarkali dress">
+   <div class="switch"><button id="before" aria-pressed="false">Original</button><button id="after" aria-pressed="true">Try-on</button></div>
+   <a class="icon" id="download" href="/looks/dress-result.jpg" download="drape-dress.jpg" aria-label="Download current image" title="Download"><svg><use href="#save"/></svg></a>
+   <div class="veil" hidden id="veil"><span class="spinner"></span><b>Fitting your look…</b><span id="seconds"></span></div>
+  </div>
+  <div class="meta"><span id="caption">Teal Anarkali</span><span id="source">AI preview</span></div>
+ </section>
+ <section class="choices">
+  <div class="intro"><div class="overline">VIRTUAL FITTING ROOM</div>
+  <h1>Find your <em>look.</em></h1>
+  <p>Try a piece on the model or use your own full-length photo.</p></div>
+  <fieldset id="controls">
+   <div class="title"><h2><span>01</span> Your photo</h2><button class="link" id="useSample" hidden>Use sample</button></div>
+   <div class="model">
+    <img id="portrait" alt="Selected full-body photo" src="/looks/person.jpg">
+    <div><b id="photoName">Sample model</b><div class="row">
+     <button id="uploadPerson"><svg><use href="#upload"/></svg>Upload</button>
+     <button id="take"><svg><use href="#camera"/></svg>Take photo</button>
+    </div></div>
+   </div>
+   <input id="personFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
+   <div class="title"><h2><span>02</span> Choose a piece</h2></div>
+   <div class="rack">
+    <button class="piece" data-key="dress" aria-pressed="true"><span><img src="/looks/dress.jpg" alt="Teal Anarkali dress"><svg><use href="#check"/></svg></span>Anarkali</button>
+    <button class="piece" data-key="rose" aria-pressed="false"><span><img src="/looks/rose.jpg" alt="Ruby Bandhani dress"><svg><use href="#check"/></svg></span>Bandhani</button>
+    <button class="piece" data-key="indigo" aria-pressed="false"><span><img src="/looks/indigo.jpg" alt="Indigo floral dress"><svg><use href="#check"/></svg></span>Indigo</button>
+    <button class="piece" data-key="top" aria-pressed="false"><span><img src="/looks/top.jpg" alt="Embroidered berry red blouse"><svg><use href="#check"/></svg></span>Blouse</button>
+    <button class="piece" data-key="pants" aria-pressed="false"><span><img src="/looks/pants.jpg" alt="Camel pleated trousers"><svg><use href="#check"/></svg></span>Trousers</button>
+   </div>
+   <button class="wide" id="own"><svg><use href="#upload"/></svg>Upload a garment</button>
+   <input id="clothFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
+   <div id="custom" hidden>
+    <img alt="Your selected garment" id="garment">
+    <label>Category<select id="category"><option value="one-pieces">Dress</option><option value="tops">Top</option><option value="bottoms">Bottoms</option></select></label>
+    <label>Photo style<select id="kind"><option value="flat-lay">Product only</option><option value="model">Worn by a model</option></select></label>
+   </div>
+   <button id="generate" class="primary"><svg><use href="#spark"/></svg><span id="action">Try on my photo</span></button>
+  </fieldset>
+  <p id="status" role="status"></p>
+  <small>Personal photos require the private call code. This preview shows styling only and cannot determine size or fit.</small>
+ </section>
+</main>
+<dialog id="tips">
+ <button class="close" aria-label="Close">×</button><h2>Photo tips</h2>
+ <p>Stand facing the camera with your hands slightly away from your body. Include your head and shoes. Choose even lighting and a plain background.</p>
+ <p>Use one garment at a time. A clear front view on a plain background works best. For a photo showing someone wearing the garment, choose “Worn by a model”.</p>
+ <p>Use photos you have permission to share. JPG, PNG and WebP up to 10 MB each are supported.</p>
+</dialog>
+<dialog id="sign">
+ <button class="close" aria-label="Close">×</button><h2>Private fitting</h2>
+ <p>Enter the same code you use for the Asha and Maya call.</p>
+ <form id="login">
+  <label>Private call code<input id="code" type="password" autocomplete="off" required maxlength="64"></label>
+  <p id="loginError" role="alert"></p>
+  <button class="primary">Unlock and generate</button>
+ </form>
+ <small>Photos go through Cloudflare to the Mumbai GPU. The app processes them in memory and saves no personal photos.</small>
+</dialog>
+<dialog id="booth">
+ <button class="close" aria-label="Close">×</button><h2>Step into frame</h2>
+ <p>Keep your head and shoes visible. The photo stays on this device until you generate a look.</p>
+ <div id="live"><video id="cameraView" autoplay playsinline muted></video><output id="count"></output></div>
+ <div class="row"><button id="snap">Capture now</button><button id="timer">10 second timer</button></div>
+ <p id="cameraError" role="alert"></p>
+</dialog>
+</body>
+</html>

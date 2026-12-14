@@ -1,0 +1,4 @@
+access.sha256
+.env
+__pycache__/
+*.part

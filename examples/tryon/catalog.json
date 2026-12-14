@@ -1,0 +1,84 @@
+{
+  "garments": [
+    {
+      "id": "dress",
+      "name": "Teal Anarkali",
+      "category": "one-pieces",
+      "image": "dress.jpg",
+      "overlay": {
+        "anchors": {
+          "left_shoulder": [
+            0.675,
+            0.073
+          ],
+          "right_shoulder": [
+            0.325,
+            0.073
+          ],
+          "mid_ankle": [
+            0.5,
+            0.948
+          ]
+        }
+      }
+    },
+    {
+      "id": "rose",
+      "name": "Ruby Bandhani",
+      "category": "one-pieces",
+      "image": "rose.jpg",
+      "overlay": {"anchors":{"left_shoulder":[0.659,0.076],"right_shoulder":[0.341,0.076],"mid_ankle":[0.5,0.978]}}
+    },
+    {
+      "id": "indigo",
+      "name": "Indigo floral",
+      "category": "one-pieces",
+      "image": "indigo.jpg",
+      "overlay": {"anchors":{"left_shoulder":[0.663,0.078],"right_shoulder":[0.337,0.078],"mid_ankle":[0.5,0.982]}}
+    },
+    {
+      "id": "top",
+      "name": "Embroidered blouse",
+      "category": "tops",
+      "image": "top.jpg",
+      "overlay": {
+        "anchors": {
+          "left_shoulder": [
+            0.74,
+            0.235
+          ],
+          "right_shoulder": [
+            0.26,
+            0.235
+          ],
+          "mid_hip": [
+            0.5,
+            0.739
+          ]
+        }
+      }
+    },
+    {
+      "id": "pants",
+      "name": "Wide-leg trousers",
+      "category": "bottoms",
+      "image": "pants.jpg",
+      "overlay": {
+        "anchors": {
+          "left_hip": [
+            0.61,
+            0.202
+          ],
+          "right_hip": [
+            0.39,
+            0.202
+          ],
+          "mid_ankle": [
+            0.5,
+            0.956
+          ]
+        }
+      }
+    }
+  ]
+}
