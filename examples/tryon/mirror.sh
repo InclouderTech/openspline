@@ -18,6 +18,10 @@ fetch_checked vision.tgz ee318eaa3d42230aa10910d114faf2a488c577c4e4d33c7cb041269
   https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.0.1.tgz
 fetch_checked pose.task 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a \
   https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+fetch_checked layers.tflite c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0 \
+  https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite
+fetch_checked objects.tflite 0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb \
+  https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
 tar -xzf room.tgz --strip-components=1 -C room
 tar -xzf vision.tgz --strip-components=1 package/wasm package/vision_bundle.mjs
 cp ../app/catalog.json room/catalog/catalog.json

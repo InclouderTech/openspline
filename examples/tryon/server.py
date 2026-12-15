@@ -8,7 +8,7 @@ import secrets
 import time
 
 from aiohttp import web
-from engine import APP, ASSETS, LOOKS, SAMPLES, MENS, Fitting, decode
+from engine import APP, ASSETS, LOOKS, SAMPLES, MENS, Fitting, decode, reference
 
 LIMIT = 10*1024*1024
 SESSION = "__Host-fitting"
@@ -35,7 +35,7 @@ async def guard(request, handler):
                                   "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'"})
     if request.path.startswith("/mirror/"):
         response.headers["Content-Security-Policy"] += "; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:"
-        if request.path.endswith((".task", ".wasm", ".mjs")) or request.path.startswith("/mirror/wasm/"):
+        if request.path.endswith((".task", ".tflite", ".wasm", ".mjs")) or request.path.startswith("/mirror/wasm/"):
             response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
@@ -121,7 +121,7 @@ class Studio:
             raise web.HTTPBadRequest()
         preset=content.get("preset")
         if preset in SAMPLES and "garment" not in content:
-            content.update(category=SAMPLES[preset],kind="flat-lay")
+            content.update(category=SAMPLES[preset],kind=reference(preset)[1])
         elif preset or not content.get("garment") or content.get("category") not in SAMPLES.values() or content.get("kind") not in ("model","flat-lay"):
             raise web.HTTPBadRequest()
         return content
@@ -129,7 +129,7 @@ class Studio:
     def process(self, data):
         male = data.get("model")=="man" or data.get("preset") in MENS
         person=decode(BytesIO(data["person"]) if "person" in data else ASSETS/("man.png" if male else "person.png"))
-        item=decode(BytesIO(data["garment"]) if "garment" in data else ASSETS/(data["preset"]+".png"))
+        item=decode(BytesIO(data["garment"]) if "garment" in data else reference(data["preset"])[0])
         return self.engine.render(person,item,data["category"],data["kind"],secrets.randbits(30))
 
     async def fit(self, request):

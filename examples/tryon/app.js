@@ -4,7 +4,8 @@ const names={dress:'Teal Anarkali',rose:'Ruby Bandhani',indigo:'Indigo floral',t
 const chosen=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const message=s=>$('status').textContent=s;
 const post=(path,body,json=false)=>fetch(path,{method:'POST',body,headers:{'X-Fitting':'1',...(json?{'Content-Type':'application/json'}:{})}});
-names.kurta='Embroidered kurta'; names.polo='Forest polo';
+names.kurta='Embroidered kurta'; names.polo='Forest polo';names.roadster='Roadster black polo';
+let retail=null;
 let male=new URLSearchParams(location.search).get('collection')==='men';
 let demoPerson='/looks/person.jpg';
 let item='dress',personFile,garmentFile,personURL,garmentURL,generated,auth=false,busy=false;
@@ -27,8 +28,11 @@ function refresh(){
  release(generated);generated=null;
  demoPerson=male?'/looks/man.jpg':'/looks/person.jpg';
  chosen($('women'),!male);chosen($('men'),male);
- document.querySelector('a[href^="/mirror/"]').href='/mirror/'+(male?'?collection=men':'');
- for(const el of document.querySelectorAll('.piece'))el.hidden=male!==['polo','kurta'].includes(el.dataset.key);
+ document.querySelector('a[href^="/mirror/"]').href='/mirror/'+(male?'?collection=men':'')+(item==='roadster'?'&demo=roadster':'');
+ $('productLink').hidden=item!=='roadster';
+ for(const el of document.querySelectorAll('.piece')){
+  el.hidden=el.dataset.key==='roadster'?(!male||!retail):male!==['polo','kurta'].includes(el.dataset.key);
+ }
  document.querySelector('.rack').classList.toggle('mens',male);
  $('portrait').src=personURL||demoPerson;
  $('photoName').textContent=personURL?'Your photo':'Sample model';
@@ -175,3 +179,13 @@ $('women').onclick=()=>{male=false;usePiece('dress');};
 $('men').onclick=()=>{male=true;usePiece('kurta');};
 if(male)item='kurta';
 refresh();
+fetch('/api/catalog').then(r=>r.json()).then(items=>{
+ const g=items.find(p=>p.id==='roadster' && p.product);
+ if(!g)return;
+ retail=g.product;
+ $('retailThumb').src=g.image;
+ $('productLink').href=retail.url;
+ $('retailThumb').closest('button').hidden=!male;
+ if(male && item==='kurta' && !personFile && !busy &&
+    new URLSearchParams(location.search).get('demo')==='roadster')usePiece('roadster');
+}).catch(()=>{ /* Bundled looks remain available without a retail catalog. */ });

@@ -32,7 +32,7 @@ function crossSection(inside,center,axis,span) {
   return edges.length===2?edges:null;
 }
 
-function bodyProfile(p,inside,live){
+function bodyProfile(p,inside,live,crop=null){
   const top=mid(p[0],p[3]), base=mid(p[6],p[9]), span=dist(p[0],p[3]);
   if(span<12 || base[1]-top[1]<10)return null;
   const axis=[(p[3][0]-p[0][0])/span,(p[3][1]-p[0][1])/span];
@@ -43,6 +43,11 @@ function bodyProfile(p,inside,live){
       const c=lerpPoint(top,base,t+dt);
       const run=crossSection(inside,c,axis,span);
       if(!run)continue;
+      // A cropped image edge is not a measurement of the wearer's side.
+      if(crop && run.some((d,i)=>{
+        const x=c[0]+(i?1:-1)*d*axis[0],y=c[1]+(i?1:-1)*d*axis[1];
+        return x<2 || x>crop.w-2 || y<2 || y>crop.h-2;
+      }))continue;
       if(live && j>0){
         // In a relaxed pose the arms sometimes touch the shirt. Do not count
         // the entire upper arm as extra chest or waist width.
@@ -62,7 +67,7 @@ function bodyProfile(p,inside,live){
     }
     return median(readings);
   });
-  return widths.filter(Boolean).length>=3?widths:null;
+  return widths.filter(Boolean).length>=(crop?2:3)?widths:null;
 }
 
 function sourceProfile(p,alpha,torso,w,h,bottom=false) {
@@ -95,14 +100,16 @@ function sourceProfile(p,alpha,torso,w,h,bottom=false) {
   return panel;
 }
 
-function measuredProfile(pose,mask,previous) {
+function measuredProfile(pose,mask,previous,upperLook=null) {
   const w=mask.width,h=mask.height,data=mask.getAsFloat32Array();
-  const p=pointsOn(pose,w,h);
+  const raw=pointsOn(pose,w,h);
+  const p=upperLook?upperBodyPoints(raw,upperLook,faceBounds(pose,w,h)):raw;
   const inside=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&data[Math.floor(y)*w+Math.floor(x)]>.51;
-  const widths=bodyProfile(p,inside,true);
+  const widths=bodyProfile(p,inside,true,upperLook?{w,h}:null);
   if(!widths)return null;
   const span=dist(p[0],p[3]);
   const limbs=[0,1,3,4,6,7,9,10].map(i=>{
+    if(upperLook && i>=6)return null;
     const a=p[i], b=p[i+1], len=dist(a,b);
     if(len<.2*span || pose[jointOrder[i+1]].visibility<.68)return null;
     const axis=[(b[1]-a[1])/len,(a[0]-b[0])/len];
@@ -122,7 +129,7 @@ function measuredProfile(pose,mask,previous) {
     if(!n)return was;
     return was+clamp(n-was,-.16,.16)*.24;
   });
-  return {widths:smooth(widths,previous?.widths),limbs:smooth(limbs,previous?.limbs)};
+  return {widths:smooth(widths,previous?.widths),limbs:smooth(limbs,previous?.limbs),upper:!!upperLook};
 }
 
 function widthProfile(source,live,shirt) {

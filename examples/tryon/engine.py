@@ -12,7 +12,17 @@ SAMPLES = {"dress": "one-pieces", "rose": "one-pieces", "indigo": "one-pieces",
 MENS = {"polo", "kurta"}
 ASSETS = APP / "assets"
 LOOKS = HOME / "looks"
+RETAIL = HOME / "retail" / "9972767.jpg"
+if RETAIL.is_file():
+    SAMPLES["roadster"] = "tops"
+    MENS.add("roadster")
 Image.MAX_IMAGE_PIXELS = 24_000_000
+
+
+def reference(key):
+    if key == "roadster":
+        return RETAIL, "model"
+    return ASSETS / (key + ".png"), "flat-lay"
 
 
 def decode(source):
@@ -64,6 +74,8 @@ class Fitting:
     def prepare(self):
         LOOKS.mkdir(mode=0o700,exist_ok=True)
         for asset in ("person", "man", *SAMPLES):
+            if asset == "roadster":
+                continue  # Keep the retailer's model photo outside the public gallery.
             picture = decode(ASSETS/(asset+".png"))
             (LOOKS/(asset+".jpg")).write_bytes(jpeg(picture))
         for asset, category in SAMPLES.items():
@@ -71,7 +83,8 @@ class Fitting:
             if not out.exists():
                 seed = 17 if asset in {"dress","kurta"} else 42
                 subject = "man.png" if asset in MENS else "person.png"
-                result = self.render(decode(ASSETS/subject),decode(ASSETS/(asset+".png")),category,"flat-lay",seed)
+                garment, kind = reference(asset)
+                result = self.render(decode(ASSETS/subject),decode(garment),category,kind,seed)
                 out.with_suffix(".part").write_bytes(result)
                 out.with_suffix(".part").replace(out)
 

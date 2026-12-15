@@ -119,6 +119,13 @@ $('ease').oninput=()=>{
 function updateInfo(){
   if(!state.current)return;
   const mine=myFits.has(state.current.garment.id);
+  const product=state.current.garment.product;
+  document.querySelector('.home').href=product?'/?collection=men&demo=roadster':collection==='men'?'/?collection=men':'/';
+  $('productLink').hidden=!product;
+  if(product){
+    $('productLink').href=product.url;
+    $('productLink').title=product.brand+' · Myntra '+product.code;
+  }else $('productLink').removeAttribute('href');
   $('lookLabel').textContent=state.current.garment.name;
   if(stage.classList.contains('focusView')){
     for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
@@ -139,11 +146,11 @@ function selectCollection(value,initial=null){
   collection=value;
   $('women').setAttribute('aria-pressed',String(value==='women'));
   $('men').setAttribute('aria-pressed',String(value==='men'));
-  document.querySelector('.home').href=value==='men'?'/?collection=men':'/';
   state.garments=allPieces.filter(g=>g.collection===value);
   const ids=new Set(state.garments.map(g=>g.id));
   for(const btn of document.querySelectorAll('.item'))btn.hidden=!ids.has(btn.dataset.id);
   $('carousel').classList.toggle('short',value==='men');
+  $('carousel').style.gridTemplateColumns='repeat('+ids.size+',minmax(0,1fr))';
   choose(ids.has(initial)?initial:state.garments[0].id);
 }
 $('women').onclick=()=>selectCollection('women');
@@ -218,7 +225,8 @@ function draw() {
   const currentProfile=performance.now()-profileAtMs<600?profile:null;
   const rotated=body && volume && turn?.active && $('followTurns').checked;
   if(state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
-    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,upper?null:currentProfile,body?turn:null,upper);
+    requestForeground(latestPose);
+    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,body?turn:null,upper);
   }
   if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
   placeMirror();
@@ -226,10 +234,10 @@ function draw() {
     tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
     if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
     if(!tracking && !liveAdvice)liveAdvice='Keep the whole garment in frame';
-    const trackingText=!latestPose?'Finding body…':upper?'Upper body':!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
+    const trackingText=!latestPose?'Finding body…':upper?(currentProfile?'Upper body · Outline':'Upper body'):!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
     if($('trackingMode').textContent!==trackingText){
       $('trackingMode').textContent=trackingText;
-      $('trackingMode').dataset.ready=String(!!(body && (currentProfile||rotated)));
+      $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
     }
     $('hint').textContent=liveAdvice;
     const cue=framing.mode==='waiting'?framing.hint:upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
@@ -262,6 +270,7 @@ function sample() {
 }
 
 function resetTracking(){
+  clearForeground();
   turn=null; profile=null; skeleton=null; latestPose=null; lastPose=null;
   lastRead=profileAtMs=-Infinity; lastSeen=0; state.smoothed=null;
 }
@@ -272,19 +281,22 @@ function readPose(now) {
     latestPose=result.landmarks?.[0] || null;
     lastPose=track(latestPose,now);
     const oldTurn=turn;
-    const fullTorso=previewFraming(latestPose,state.current?.garment.category,canvas.width/canvas.height).mode==='body';
+    const mode=previewFraming(latestPose,state.current?.garment.category,canvas.width/canvas.height).mode;
+    const fullTorso=mode==='body', upperLook=mode==='upper'?activeFit()?.look:null;
     turn=fullTorso?turnEstimate(lastPose,result.worldLandmarks?.[0],canvas.width,canvas.height,oldTurn):null;
     if(turn?.active)turn.projection=oldTurn?.projection;
-    if(!fullTorso){profile=null;profileAtMs=-Infinity;}
+    if((!fullTorso && !upperLook) || (profile && profile.upper!==!!upperLook)){
+      profile=null;profileAtMs=-Infinity;
+    }
     if(profile && turn && !turn.straight && now-profileAtMs<600)profileAtMs=now;
     // Avoid a full-resolution GPU readback on every display frame. Pose
     // coordinates update at video rate, outline proportions at up to 10 Hz.
-    if(maskSupported && fullTorso && result.segmentationMasks?.length && now-lastRead>=100) {
+    if(maskSupported && (fullTorso||upperLook) && result.segmentationMasks?.length && now-lastRead>=100) {
       lastRead=now;
       try {
         const mask=result.segmentationMasks[0];
         if(!turn || turn.straight){
-          const outline=measuredProfile(latestPose,mask,now-profileAtMs<600?profile:null);
+          const outline=measuredProfile(latestPose,mask,now-profileAtMs<600?profile:null,upperLook);
           if(outline){profile=outline; profileAtMs=now;}
         } else if(turn.active){
           turn.projection=projectedTorso(latestPose,mask,turn.span*mask.width/canvas.width,turn.projection);
@@ -555,13 +567,25 @@ async function start() {
     const image=new Image();
     image.src='/looks/'+garment.id+'-result.jpg';
     await image.decode();
-    studioFits.set(garment.id,{image,look:buildLook(image,garment.fit,garment)});
+    const look=buildLook(image,garment.fit,garment);
+    studioFits.set(garment.id,{image,look});
+    if(look && garment.product){
+      const {width,height}=look.textures[0];
+      const piece=layer(width,height),c=piece.getContext('2d');
+      for(const texture of look.textures)c.drawImage(texture,0,0);
+      const thumb=layer(240,300);
+      const center=mid(look.p[0],look.p[3]),s=look.span;
+      thumb.getContext('2d').drawImage(piece,center[0]-s,center[1]-.57*s,2*s,2.5*s,0,0,240,300);
+      const button=[...document.querySelectorAll('.item')].find(b=>b.dataset.id===garment.id);
+      if(button)button.querySelector('img').src=thumb.toDataURL();
+    }
   }));
   setupVolume();
   const initial=allPieces.find(g=>g.id===demoPiece);
   selectCollection(initial?.collection||collection,demoPiece);
   $('controls').inert=false;
   detector=await loadPose();
+  startForeground();
   status('');
   $('openFile').disabled=$('camera').disabled=false;
 }

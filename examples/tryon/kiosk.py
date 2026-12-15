@@ -8,7 +8,7 @@ from io import BytesIO
 
 from aiohttp import web
 import httpx
-from engine import APP, HOME, ASSETS, SAMPLES, LOOKS, MENS, decode
+from engine import APP, HOME, SAMPLES, LOOKS, MENS, decode, reference
 from fitted import describe
 
 MIRROR = HOME / "mirror"
@@ -32,9 +32,10 @@ class LocalRender(TryOnBackend):
         if prefix != "data:image/jpeg;base64" or req.garment.id not in SAMPLES:
             raise ValueError
         person = decode(BytesIO(base64.b64decode(raw, validate=True)))
-        garment = decode(ASSETS / (req.garment.id + ".png"))
+        path, kind = reference(req.garment.id)
+        garment = decode(path)
         category = SAMPLES[req.garment.id]
-        data = self.studio.engine.render(person, garment, category, "flat-lay",
+        data = self.studio.engine.render(person, garment, category, kind,
                                          17 if req.garment.id in {"dress","kurta"} else 42)
         try:
             shape = describe(self.studio.engine.pipeline,data,category)
@@ -91,7 +92,7 @@ def frontend():
     return {
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
         "app.js": ("text/javascript", "// " + notice + "\n" + js + "\n".join(
-            (APP / name).read_text() for name in ("outline.js", "wear.js", "volume.js", "mirror.js"))),
+            (APP / name).read_text() for name in ("outline.js", "wear.js", "volume.js", "foreground.js", "mirror.js"))),
         "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
     }
 
@@ -108,6 +109,9 @@ def mount(studio):
     frontend()  # Check the pinned layout before accepting requests.
     files = {"LICENSE": (ROOM / "LICENSE", "text/plain"),
              "pose.task": (MIRROR / "pose.task", "application/octet-stream"),
+             "foreground-worker.js": (APP / "foreground-worker.js", "text/javascript"),
+             "layers.tflite": (MIRROR / "layers.tflite", "application/octet-stream"),
+             "objects.tflite": (MIRROR / "objects.tflite", "application/octet-stream"),
              "vision_bundle.mjs": (MIRROR / "vision_bundle.mjs", "text/javascript")}
     for wasm in (MIRROR / "wasm").glob("vision_wasm*"):
         if wasm.suffix in {".wasm", ".js"}:
@@ -146,11 +150,15 @@ def mount(studio):
         if r.status_code == 422:
             raise web.HTTPBadRequest()
         if request.path == "/api/catalog":
-            items = r.json()
+            items = [g for g in r.json() if g["id"] in shapes]
             for item in items:
                 item["image"] = "/looks/" + item["id"] + ".jpg"
                 item["collection"] = "men" if item["id"] in MENS else "women"
                 item["fit"] = shapes[item["id"]]
+                if item["id"] == "roadster":
+                    item["image"] = "/looks/roadster-result.jpg"
+                    item["product"] = {"brand": "Roadster", "code": "9972767",
+                                       "url": "https://www.myntra.com/tshirts/roadster/the-roadster-lifestyle-co-men-black-solid-polo-collar-pure-cotton-t-shirt/9972767/buy"}
             return web.json_response(items)
         return web.Response(body=r.content, status=r.status_code, content_type="application/json")
 

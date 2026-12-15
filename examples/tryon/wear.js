@@ -23,7 +23,7 @@ function buildLook(img,fit,garment,reference=null) {
   const planes=textures.map(c=>c.getContext('2d').createImageData(w,h));
   const span=dist(p[0],p[3]);
   const bottom=garment.category==='bottoms';
-  const longSleeves=['kurta','top'].includes(garment.id);
+  const longSleeves=['kurta','top','roadster'].includes(garment.id);
   const center=mid(p[6],p[9])[0];
   const at=(a,b,y)=>blend(a[0],b[0],clamp((y-a[1])/Math.max(1,b[1]-a[1]),0,1));
   const splits=[0,3].map(i=>blend(p[i+6][1],p[i+7][1],.35));
@@ -50,8 +50,13 @@ function buildLook(img,fit,garment,reference=null) {
     const inner=arm-sign*span*.157;
     const cutoff=longSleeves?wrist[1]+span*.035:elbow[1]+span*.10;
     const ax=(x-inner)*sign, ay=y-shoulder[1];
-    if(ay<span*.025 || ax<span*.048 || y>cutoff) put(0);
-    if(ay> -span*.135 && ax> -span*.025 && y<=cutoff) {
+    // A disconnected cuff must travel entirely with the forearm. Leaving
+    // even a narrow strip on the torso produces spikes when the arm bends.
+    const isolated=longSleeves && ay>span*.49 && y<=cutoff &&
+      (side?runs[s]%w-center:center-(runs[s+1]-1)%w)>span*.33 &&
+      Math.abs(x-arm)<span*.30;
+    if(!isolated && (ay<span*.025 || ax<span*.048 || y>cutoff)) put(0);
+    if(ay> -span*.135 && (isolated || ax> -span*.025) && y<=cutoff) {
       if(y<elbow[1]+span*.07) put(1+2*side);
       if(longSleeves && y>elbow[1]-span*.07) put(2+2*side);
     }
@@ -89,6 +94,13 @@ function drawSegment(texture,a,b,c,d,wide) {
   ctx.drawImage(texture,0,0);
 }
 
+// Preserve the seam at the shoulders. Compress only the part extending up
+// toward the jaw so the collar cannot stretch with the length of the torso.
+function collarHeight(rise,span,clearance) {
+  const limit=clamp(clearance/span+.045,.20,.32)*span;
+  return limit*Math.tanh(rise/limit);
+}
+
 function wear(look,pose,ease,outline,turn=null,upper=false) {
   if(!look || !pose)return;
   const {textures,p,span,bottom,longSleeves}=look;
@@ -96,12 +108,19 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
   const points=pointsOn(pose,canvas.width,canvas.height);
   const shirt=look.garment.category==='tops';
   const t=shirt?shirtPoints(points,look,face,pose,upper):points;
+  const polo=['polo','roadster'].includes(look.garment.id);
+  if(polo && upper && !longSleeves){
+    // An elbow off screen can be well below the true cuff.
+    for(const i of [0,3]){
+      const length=dist(t[i],t[i+1]), max=dist(t[0],t[3])*.81;
+      if(length>max)t[i+1]=lerpPoint(t[i],t[i+1],max/length);
+    }
+  }
   const shoulders=mid(t[0],t[3]), hips=mid(t[6],t[9]);
   const torso=dist(hips,shoulders);
   if(hips[1]-shoulders[1]<canvas.height*.05)return;
   if(turn && renderTurn(look,pose,t,ease,outline,turn)) {
-    restoreJaw(face);
-    restoreHands(pose,turn.span,longSleeves);
+    restoreForeground(pose,face,turn.span,longSleeves);
     return;
   }
   if(t[3][0]-t[0][0]<torso*.18)return;
@@ -113,7 +132,7 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
     shoulders[1]-=.052*torso;
     for(const i of [0,3]) t[i][1]-=.035*torso;
   }
-  if(shirt)hips[1]+=.091*torso;
+  if(shirt)hips[1]+=(look.garment.id==='roadster' ? .123:.091)*torso;
   const across=dist(t[0],t[3]);
   const scale=clamp(across,torso*.60,torso*1.2)/span;
   const width=scale*ease, baseWidth=dist(p[6],p[9]);
@@ -139,7 +158,12 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
     const garmentScale=blend(a[2],b[2],z);
     const correction=profileAt(factors,j+f);
     const fittedScale=correction>1?Math.max(garmentScale,width*correction):garmentScale*correction;
-    return [blend(a[0],b[0],f),blend(a[1],b[1],f),fittedScale,blend(a[3],b[3],z),blend(refs[j][0],refs[j+1][0],f)];
+    let height=blend(a[1],b[1],f);
+    if(polo && j===0 && f<0){
+      const clearance=face?shoulders[1]-face.chin:across*.23;
+      height=a[1]-collarHeight(a[1]-height,across,clearance);
+    }
+    return [blend(a[0],b[0],f),height,fittedScale,blend(a[3],b[3],z),blend(refs[j][0],refs[j+1][0],f)];
   }
   ctx.save();
   const limbs=()=>{
@@ -150,7 +174,8 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
         const observed=outline?.limbs[(bottom?4:0)+n];
         const source=look.limbWidths[n];
         const ratio=observed&&source?clamp(observed*1.06/source,1,1.30):1;
-        return (bottom?lower:width)*ratio;
+        const sleeve=look.garment.id==='roadster' ? 1.12:1;
+        return (bottom?lower:width)*Math.max(ratio,sleeve);
       }
       drawSegment(textures[1+side*2],p[i],p[i+1],t[i],t[i+1],limbScale(0));
       if(bottom||longSleeves) drawSegment(textures[2+side*2],p[i+1],p[i+2],t[i+1],t[i+2],limbScale(1));
@@ -172,8 +197,7 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
   }
   if(!bottom)limbs();
   ctx.restore();
-  restoreJaw(face);
-  restoreHands(pose,scale*span,longSleeves);
+  restoreForeground(pose,face,scale*span,longSleeves);
 }
 
 function restoreJaw(face){
@@ -184,22 +208,4 @@ function restoreJaw(face){
   ctx.clip();
   ctx.drawImage(video,0,0,canvas.width,canvas.height);
   ctx.restore();
-}
-
-function restoreHands(pose,span,longSleeves){
-  // Return the wearer's forearms and hands to the foreground across the fabric.
-  for(const side of [0,1]) {
-    const wrist=pose[15+side], hand=pose[19+side], elbow=pose[13+side];
-    if(wrist.visibility<.65 || hand.visibility<.55 || wrist.z>pose[23+side].z+.04) continue;
-    const path=new Path2D();
-    const radius=Math.max(2,span*.083);
-    const cuff={x:blend(elbow.x,wrist.x,.18),y:blend(elbow.y,wrist.y,.18)};
-    for(const [a,b] of longSleeves?[[wrist,hand]]:[[cuff,wrist],[wrist,hand]]) {
-      for(let j=0;j<=12;j++) {
-        const x=canvas.width*blend(a.x,b.x,j/12),y=canvas.height*blend(a.y,b.y,j/12);
-        path.moveTo(x+radius,y); path.arc(x,y,radius,0,2*Math.PI);
-      }
-    }
-    ctx.save(); ctx.clip(path); ctx.drawImage(video,0,0,canvas.width,canvas.height); ctx.restore();
-  }
 }

@@ -69,4 +69,7 @@ main{display:flex;flex-direction:column;align-items:stretch;max-width:530px;marg
 .collections button{flex:1;border:0;padding:6px;background:transparent}
 .collections button[aria-pressed=true]{background:var(--green);color:white}
 .rack.mens{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rack.mens:has([data-key=roadster]:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+.rack.mens #retailThumb{object-fit:cover;object-position:50% 26%;padding:0}
+#productLink:not([hidden]){display:inline-flex;margin-top:9px;color:var(--green);text-decoration:underline;text-underline-offset:3px}
 @media(prefers-reduced-motion:reduce){.spinner{animation:none}}

@@ -73,6 +73,8 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
 }
 #tracker{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:5px}
 #tracker label{cursor:pointer;white-space:nowrap}
+#tracker{flex-wrap:wrap}
+#layersMode{font-size:11px;color:var(--fg)}
 #showJoints{accent-color:var(--accent);margin:0 2px 0 0;vertical-align:-2px}
 #trackingMode{display:flex;gap:6px;align-items:center;font-weight:600}
 #trackingMode::before{content:"";background:#b48236;border-radius:50%;width:8px;height:8px;flex:none}
@@ -210,7 +212,7 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
 #stage.presenting #collections{padding:3px}
 #stage.presenting #collections button{padding:9px 10px;font-size:13px}
 #stage.presenting #carousel{width:clamp(240px,23vw,310px);margin:0;gap:6px;max-width:100%}
-#stage.presenting #carousel.short{width:122px}
+#stage.presenting #carousel.short{width:179px}
 #stage.presenting #controls .item{height:60px;aspect-ratio:auto;padding:2px;border-radius:10px}
 #stage.presenting #controls #inspect,#stage.presenting #capture{min-height:42px;padding:9px 15px;font-size:14px;border-radius:12px;white-space:nowrap}
 #stage.presenting #tracker{display:none}
@@ -242,7 +244,7 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #stage.presenting #present,#stage.presenting #openFile{font-size:12px;padding:4px}
  #stage.presenting #controls{display:grid;grid-template-columns:1fr 1fr;justify-items:stretch;gap:5px 9px;padding:7px 10px 3px;width:min(100%,510px)}
  #stage.presenting #carousel,#stage.presenting #carousel.short{width:100%;gap:3px;grid-column:2;grid-row:1}
- #stage.presenting #carousel.short{width:116px;justify-self:center}
+ #stage.presenting #carousel.short{width:min(100%,165px);justify-self:center}
  #stage.presenting #controls .item{height:clamp(38px,6dvh,55px);padding:1px}
  #stage.presenting #collections button{padding:8px 4px;font-size:12px}
  #stage.presenting #controls #inspect,#stage.presenting #capture{min-height:37px;padding:6px 8px;font-size:13px}
@@ -286,7 +288,7 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #stage.presenting:not(.tallSource) #controls .item{height:39px}
  #stage.presenting:not(.tallSource) header{padding:3px 9px}
  #stage.presenting:not(.tallSource) #carousel{width:174px}
- #stage.presenting:not(.tallSource) #carousel.short{width:86px}
+ #stage.presenting:not(.tallSource) #carousel.short{width:128px}
  #stage.presenting:not(.tallSource) #controls #inspect,#stage.presenting:not(.tallSource) #capture{min-height:34px;padding:5px 8px;font-size:12px}
  #stage.presenting:not(.tallSource) #personal{display:none}
  #stage.presenting.tallSource #controls #sceneLabel{display:none}
@@ -317,3 +319,6 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #stage.presenting #liveHint:not(:empty)::after{content:" ·";color:#8aa19b}
 }
 #stage.presenting.focusView #status{z-index:2}
+#stage #productLink{font-size:13px;color:var(--accent);font-weight:700;margin:0;white-space:nowrap;text-underline-offset:3px;text-decoration:underline}
+#stage aside:has(#productLink:not([hidden])){flex-wrap:wrap;gap:5px 10px}
+@media(max-width:600px){#stage #productLink{font-size:11px}}
