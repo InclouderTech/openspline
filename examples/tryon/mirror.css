@@ -41,7 +41,7 @@ dialog{border:0;border-radius:16px;max-width:min(420px,92vw);padding:24px;color:
 dialog h2{font:normal 28px Georgia,serif;margin:0}dialog p{line-height:1.45;font-size:14px}
 dialog::backdrop{background:#102c2588}
 dialog input{display:block;width:100%;border-radius:8px;border:1px solid #abbfb8;padding:12px;font-size:18px;margin-top:8px}
-dialog button{flex:1}#loginError,.error{color:#a32e13}
+dialog button{flex:1}.error{color:#a32e13}
 .modal-card{max-height:95dvh;overflow:auto}
 #collections,#fitOptions,#personal{display:flex;align-items:center;gap:8px}
 #collections{padding:4px;background:#ebe9e2;border-radius:12px;gap:4px}

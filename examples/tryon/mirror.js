@@ -5,7 +5,7 @@ const post = (path, data) => fetch(path, {
   method:'POST', headers:{'Content-Type':'application/json','X-Fitting':'1'},
   body: JSON.stringify(data)
 });
-let detector, stream, lastPose, request, starting = false, signed = false, tracking = false;
+let detector, stream, lastPose, request, starting = false, tracking = false;
 let fileURL, skeleton, lastSeen=0, direction=0, heldSince=0, latched=false;
 let profile=null, profileAtMs=-Infinity, lastRead=-Infinity, latestPose=null, liveAdvice='';
 let turn=null, maskSupported=true;
@@ -183,7 +183,7 @@ function next(step) {
 function gesture(now) {
   const guidance=volume && $('followTurns').checked?
     'Face forward first, then turn slowly or step sideways.':'Move side to side while facing forward.';
-  if(!lastPose || state.busy || $('sign').open || !$('gesture').checked) {
+  if(!lastPose || state.busy || !$('gesture').checked) {
     direction=0; $('progress').firstElementChild.style.width='0%';
     $('how').textContent=lastPose?guidance:'Step back into view.';
     return;
@@ -367,7 +367,6 @@ function stop(restore=true) {
   if($('orbit').open)$('orbit').close();
   $('personal').hidden=true;
   $('result-img').removeAttribute('src'); $('download').removeAttribute('href');
-  if($('sign').open)$('sign').close();
   closeSource();tracking=false;
   $('openFile').disabled=false;
   $('camera').textContent = 'Start camera';
@@ -417,35 +416,19 @@ async function begin(file,photoMode=false) {
   } finally { starting=false; $('camera').disabled=false; }
 };
 window.addEventListener('pagehide',()=>stop(false));
-window.addEventListener('pageshow',e=>{if(e.persisted && state.current)sample();});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && (playing()||starting)) stop();});
 
-function session(active) { signed=active; $('logout').hidden=!active; }
+function signOut(){
+  stop(false);
+  location.replace('/login');
+}
 $('logout').onclick = async () => {
   if(state.busy) return;
   try {
     if(!(await post('/logout',{})).ok) throw Error();
-    session(false); stop(); status('Signed out');
+    signOut();
   } catch { status('Could not sign out. Please retry.'); }
-};
-$('cancel').onclick = () => $('sign').close();
-$('sign').onclose = () => { $('code').value=''; };
-$('login').onsubmit = async e => {
-  e.preventDefault();
-  const btn=e.submitter; btn.disabled=true;
-  try {
-    const r=await post('/login',{code:$('code').value}); $('code').value='';
-    if(!r.ok) {
-      $('loginError').textContent = r.status===429?'Wait a minute before retrying.':'Check the private call code.';
-      return;
-    }
-    session(true);
-    if($('sign').open) {
-      $('sign').close();
-      if(playing()) await capture();
-    }
-  } catch { $('loginError').textContent='Connection interrupted. Retry.'; }
-  finally { btn.disabled=false; }
 };
 
 function cancelPendingFit(){
@@ -499,9 +482,6 @@ async function capture() {
     showResult({image:'/looks/'+id+'-result.jpg'});
     return;
   }
-  if(!signed) {
-    $('loginError').textContent=''; $('sign').showModal(); $('code').focus(); return;
-  }
   const sessionAtStart=cameraSession;
   const garment=state.current.garment;
   state.busy=true;
@@ -522,7 +502,7 @@ async function capture() {
     status(photoStill?'Fitting your photo on AWS…':'Fitting one frame. You can keep moving.');
     const r=await post('/api/tryon',{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
-    if(r.status===401) { session(false); throw Error('Session expired. Select Fit to me to sign in again.'); }
+    if(r.status===401) { signOut(); return; }
     if(!r.ok) throw Error('Could not generate this look. Try again in a few seconds.');
     const data=await r.json();
     const image=new Image();
@@ -569,7 +549,7 @@ $('clearFit').onclick=()=>{
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
-  if($('sign').open || $('orbit').open) return;
+  if($('orbit').open) return;
   if(e.key==='Escape' && fitTimer){cancelPendingFit();return;}
   if(e.key==='Escape' && stage.classList.contains('inPage')){
     stage.classList.remove('inPage');fullscreenState(false);return;
@@ -593,7 +573,6 @@ async function start() {
   $('controls').inert=true;
   stage.classList.add('tallSource');
   present(true);
-  fetch('/session').then(r=>r.json()).then(s=>session(s.signedIn)).catch(()=>session(false));
   await loadCatalog();
   allPieces=state.garments;
   await Promise.all(allPieces.map(async garment=>{

@@ -18,10 +18,6 @@ function setView(mode){
   $('displayCase').hidden=!idle || !volume;
   $('camera').textContent=idle?'Start camera':still?'3D model':fileURL?'Stop video':'Stop camera';
   $('inspect').lastChild.textContent=idle?' Garment only':' View in 3D';
-  $('sign').querySelector('p').textContent=still?
-    'Enter your private call code to send the selected photo through Cloudflare to the Mumbai GPU. The result opens when ready.':
-    'Enter your private call code. After three seconds in a full-body pose, one photo goes through Cloudflare to the Mumbai GPU. Your video stays on this device.';
-  $('login').querySelector('[type="submit"]').textContent=still?'Unlock & fit photo':'Unlock & capture';
   if(idle){
     $('camera').disabled=$('openFile').disabled=!detector;
   }else cancelAnimationFrame(figureRAF);

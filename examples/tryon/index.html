@@ -20,7 +20,7 @@
  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
 </svg>
 <header><div class="brand"><svg><use href="#hanger"/></svg>Drape</div><div class="links">
-<a class="link" href="/mirror/">Live mirror</a><button id="reset" class="link">Reset</button><button id="guide" class="link"><svg><use href="#info"/></svg>Photo tips</button><button id="logout" hidden class="link">Sign out</button>
+<a class="link" href="/mirror/">Live mirror</a><button id="reset" class="link">Reset</button><button id="guide" class="link"><svg><use href="#info"/></svg>Photo tips</button><button id="logout" class="link">Sign out</button>
 </div></header>
 <main>
  <section class="visual" aria-label="Fitting preview">
@@ -69,7 +69,7 @@
    <button id="generate" class="primary"><svg><use href="#spark"/></svg><span id="action">Try on my photo</span></button>
   </fieldset>
   <p id="status" role="status"></p>
-  <small>Personal photos require the private call code. This preview shows styling only and cannot determine size or fit.</small>
+  <small>Selected photos are processed on AWS in Mumbai. This preview shows styling only and cannot determine size or fit.</small>
  </section>
 </main>
 <dialog id="tips">
@@ -77,16 +77,6 @@
  <p>Stand facing the camera with your hands slightly away from your body. Include your head and shoes. Choose even lighting and a plain background.</p>
  <p>Use one garment at a time. A clear front view on a plain background works best. For a photo showing someone wearing the garment, choose “Worn by a model”.</p>
  <p>Use photos you have permission to share. JPG, PNG and WebP up to 10 MB each are supported.</p>
-</dialog>
-<dialog id="sign">
- <button class="close" aria-label="Close">×</button><h2>Private fitting</h2>
- <p>Enter the same code you use for the Asha and Maya call.</p>
- <form id="login">
-  <label>Private call code<input id="code" type="password" autocomplete="off" required maxlength="64"></label>
-  <p id="loginError" role="alert"></p>
-  <button class="primary">Unlock and generate</button>
- </form>
- <small>Photos go through Cloudflare to the Mumbai GPU. The app processes them in memory and saves no personal photos.</small>
 </dialog>
 <dialog id="booth">
  <button class="close" aria-label="Close">×</button><h2>Step into frame</h2>

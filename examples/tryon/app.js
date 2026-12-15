@@ -3,14 +3,13 @@ const $=id=>document.getElementById(id);
 const names={dress:'Teal Anarkali',rose:'Ruby Bandhani',indigo:'Indigo floral',top:'Embroidered blouse',pants:'Wide-leg trousers',custom:'Your garment'};
 const chosen=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const message=s=>$('status').textContent=s;
-const post=(path,body,json=false)=>fetch(path,{method:'POST',body,headers:{'X-Fitting':'1',...(json?{'Content-Type':'application/json'}:{})}});
+const post=(path,body)=>fetch(path,{method:'POST',body,headers:{'X-Fitting':'1'}});
 names.kurta='Embroidered kurta'; names.polo='Forest polo';names.roadster='Roadster black polo';
 let retail=null;
 let male=new URLSearchParams(location.search).get('collection')==='men';
 let demoPerson='/looks/person.jpg';
-let item='dress',personFile,garmentFile,personURL,garmentURL,generated,auth=false,busy=false;
+let item='dress',personFile,garmentFile,personURL,garmentURL,generated,busy=false;
 function release(url){if(url)URL.revokeObjectURL(url);}
-function signed(value){auth=value;$('logout').hidden=!auth;}
 function bundled(){return !personFile&&item!=='custom';}
 function result(){return bundled()?'/looks/'+item+'-result.jpg':generated;}
 function display(after){
@@ -85,33 +84,12 @@ $('reset').onclick=()=>{
 $('logout').onclick=async()=>{
  try{
   const r=await post('/logout','');if(!r.ok)throw Error();
-  signed(false);$('reset').click();
+  location.replace('/login');
  }catch{message('Could not sign out. Please retry.');}
 };
-function ask(){
- $('loginError').textContent='';$('code').value='';
- $('sign').showModal();$('code').focus();
-}
-$('login').onsubmit=async e=>{
- e.preventDefault();
- const btn=e.submitter;btn.disabled=true;
- try{
-  const r=await post('/login',JSON.stringify({code:$('code').value}),true);
-  $('code').value='';
-  if(!r.ok){
-   $('loginError').textContent=r.status===429?'Wait one minute before retrying.':'Check your private call code and retry.';
-   return;
-  }
-  signed(true);
-  if($('sign').open){$('sign').close();await generate();}
- }catch{$('loginError').textContent='Connection lost. Please try again.';}
- finally{btn.disabled=false;}
-};
-$('sign').onclose=()=>{$('code').value='';};
 async function generate(){
  if(busy)return;
  if(bundled()){$('personFile').click();return;}
- if(!auth){ask();return;}
  const body=new FormData();
  if(male)body.set('model','man');
  if(personFile)body.set('person',personFile,'person');
@@ -128,7 +106,7 @@ async function generate(){
  const tick=setInterval(()=>{$('seconds').textContent=Math.floor((performance.now()-start)/1000)+' seconds';},1000);
  try{
   const r=await post('/fit',body);
-  if(r.status===401){signed(false);ask();return;}
+  if(r.status===401){location.replace('/login?next=%2F%3Fmode%3Dphoto');return;}
   if(!r.ok){
    const problems={409:'Another look is rendering. Please retry in a moment.',413:'Choose a smaller photo.',422:'Use a clear full-length portrait and a front view of the garment.'};
    message(problems[r.status]||'Could not generate a look. Please try a different photo.');return;
@@ -174,7 +152,7 @@ $('snap').onclick=capture;$('timer').onclick=()=>{
  interval=setInterval(()=>{if(--left<=0)capture();else $('count').textContent=left;},1000);
 };
 window.addEventListener('pagehide',stopCamera);
-fetch('/session').then(r=>r.json()).then(s=>signed(s.signedIn)).catch(()=>signed(false));
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 $('women').onclick=()=>{male=false;usePiece('dress');};
 $('men').onclick=()=>{male=true;usePiece('kurta');};
 const requestedPiece=new URLSearchParams(location.search).get('demo');

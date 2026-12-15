@@ -1,4 +1,6 @@
 access.sha256
+edge.json
+accounts.sqlite3*
 .env
 __pycache__/
 *.part

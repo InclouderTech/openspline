@@ -1,17 +1,22 @@
-"""Private, in-memory virtual try-on service behind a dedicated HTTPS tunnel."""
+"""Private, in-memory virtual try-on service behind an HTTPS proxy."""
 import asyncio
 from collections import deque
 from io import BytesIO
-import hashlib
+import json
+from urllib.parse import urlencode
 import hmac
 import secrets
 import time
 
 from aiohttp import web
+from accounts import Accounts
 from engine import APP, ASSETS, LOOKS, SAMPLES, MENS, Fitting, decode, reference
 
 LIMIT = 10*1024*1024
 SESSION = "__Host-fitting"
+SESSION_TTL = 12 * 3600
+PUBLIC = {"/login", "/login.js", "/login-look.jpg", "/session", "/logout", "/api/health"}
+PAGES = {"/", "/mirror/", "/mirror"}
 IMAGES = {f"{k}.jpg" for k in ("person","man",*SAMPLES)} | {f"{k}-result.jpg" for k in SAMPLES}
 STATIC = {"index.html":"text/html","style.css":"text/css","app.js":"text/javascript"}
 
@@ -35,27 +40,65 @@ async def guard(request, handler):
                                   "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'"})
     if request.path.startswith("/mirror/"):
         response.headers["Content-Security-Policy"] += "; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:"
-        if request.path.endswith((".task", ".tflite", ".wasm", ".mjs")) or request.path.startswith("/mirror/wasm/"):
-            response.headers["Cache-Control"] = "public, max-age=86400"
+        if response.status == 200 and (request.path.endswith((".task", ".tflite", ".wasm", ".mjs"))
+                                       or request.path.startswith("/mirror/wasm/")):
+            response.headers["Cache-Control"] = "private, max-age=86400"
     return response
 
 
 class Studio:
-    def __init__(self, engine, digest, looks=LOOKS):
+    def __init__(self, engine, accounts, looks=LOOKS, edge=None):
         self.engine = engine
         self.looks = looks
-        self.digest = digest
+        self.accounts = accounts
+        self.edge = edge
+        self.checking = asyncio.Lock()
         self.sessions = {}
         self.errors = deque()
         self.task = None
-        self.app = web.Application(middlewares=[guard],client_max_size=2*LIMIT+4096)
+        self.app = web.Application(middlewares=[guard, self.protect],client_max_size=2*LIMIT+4096)
         for name in ("/","/style.css","/app.js"):
             self.app.router.add_get(name,self.page)
         self.app.router.add_get("/looks/{file}",self.sample)
         self.app.router.add_get("/session",self.session)
+        for name in ("/login", "/login.js", "/login-look.jpg"):
+            self.app.router.add_get(name, self.sign_in_page)
         self.app.router.add_post("/login",self.login)
         self.app.router.add_post("/logout",self.logout)
         self.app.router.add_post("/fit",self.fit)
+
+    @web.middleware
+    async def protect(self, request, handler):
+        path = request.path
+        navigation = request.method in ("GET", "HEAD")
+        if self.edge:
+            local = request.remote == "127.0.0.1"
+            if local and navigation and path == "/api/health":
+                return await handler(request)
+            if local and navigation and path in PAGES | {"/login"}:
+                return web.Response(status=302, headers={"Location": "https://" + self.edge["domain"] + "/login"})
+            secret = request.headers.get("X-Drape-Edge", "").encode("utf-8", "replace")
+            if request.host != self.edge["domain"] or not hmac.compare_digest(secret, self.edge["secret"].encode()):
+                raise web.HTTPForbidden()
+        if path not in PUBLIC and not self.authorized(request):
+            if navigation and path in PAGES:
+                target = "/login"
+                if path == "/mirror/" or request.query_string:
+                    target += "?" + urlencode({"next": str(request.rel_url)})
+                return web.Response(status=302, headers={"Location": target})
+            raise web.HTTPUnauthorized()
+        if path == "/mirror":
+            return web.Response(status=302, headers={"Location": "/mirror/"})
+        return await handler(request)
+
+    async def sign_in_page(self, request):
+        if request.path == "/login-look.jpg":
+            return web.Response(body=(self.looks/"dress-result.jpg").read_bytes(), content_type="image/jpeg")
+        if request.path == "/login.js":
+            return web.Response(body=(APP/"login.js").read_bytes(), content_type="text/javascript", charset="utf-8")
+        if self.authorized(request):
+            return web.Response(status=302, headers={"Location": "/mirror/"})
+        return web.Response(body=(APP/"login.html").read_bytes(), content_type="text/html", charset="utf-8")
 
     def authorized(self, request):
         return self.sessions.get(request.cookies.get(SESSION),0)>time.monotonic()
@@ -64,25 +107,34 @@ class Studio:
         return web.json_response({"signedIn":self.authorized(request)})
 
     async def login(self, request):
-        now=time.monotonic()
-        while self.errors and self.errors[0]<now-60:
-            self.errors.popleft()
-        if len(self.errors)>=12:
-            raise web.HTTPTooManyRequests()
-        if request.content_type!="application/json" or (request.content_length or 0)>4096:
+        if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 4096:
             raise web.HTTPBadRequest()
         try:
-            code=(await request.json()).get("code")
-        except (ValueError, AttributeError):
+            payload = await request.json()
+            username, password = payload["username"], payload["password"]
+            if not (isinstance(username, str) and isinstance(password, str)
+                    and 0 < len(username) <= 64 and 0 < len(password) <= 256):
+                raise ValueError
+            username.encode()
+            password.encode()
+        except (ValueError, TypeError, KeyError, RecursionError):
             raise web.HTTPBadRequest()
-        if not isinstance(code,str) or not hmac.compare_digest(hashlib.sha256(code.strip().encode()).hexdigest(),self.digest):
-            self.errors.append(now)
-            raise web.HTTPUnauthorized()
-        self.sessions = {s:end for s,end in self.sessions.items() if end>now}
-        token=secrets.token_urlsafe(32)
-        self.sessions[token]=now+4*3600
-        reply=web.json_response({"signedIn":True})
-        reply.set_cookie(SESSION,token,secure=True,httponly=True,samesite="Strict",path="/",max_age=14400)
+        async with self.checking:
+            now = time.monotonic()
+            while self.errors and self.errors[0] < now - 60:
+                self.errors.popleft()
+            if len(self.errors) >= 12:
+                raise web.HTTPTooManyRequests()
+            if not await asyncio.to_thread(self.accounts.verify, username, password):
+                self.errors.append(now)
+                raise web.HTTPUnauthorized()
+        self.sessions = {s:end for s,end in self.sessions.items() if end > now}
+        self.sessions.pop(request.cookies.get(SESSION), None)
+        token = secrets.token_urlsafe(32)
+        self.sessions[token] = now + SESSION_TTL
+        reply = web.json_response({"signedIn": True})
+        reply.set_cookie(SESSION, token, secure=True, httponly=True, samesite="Strict",
+                         path="/", max_age=SESSION_TTL)
         return reply
 
     async def logout(self,request):
@@ -171,6 +223,13 @@ if __name__=="__main__":
     from kiosk import mount
     model=Fitting()
     model.prepare()
-    studio=Studio(model,(APP/"access.sha256").read_text().strip())
+    config = APP.parent / "edge.json"
+    edge = json.loads(config.read_text()) if config.exists() else None
+    hosts = ["127.0.0.1"]
+    if edge:
+        if not edge["domain"] or len(edge["secret"]) < 32:
+            raise ValueError("Invalid edge configuration")
+        hosts.append(edge["address"])
+    studio=Studio(model, Accounts(), edge=edge)
     mount(studio)
-    web.run_app(studio.app,host="127.0.0.1",port=8096,access_log=None)
+    web.run_app(studio.app,host=hosts,port=8096,access_log=None)

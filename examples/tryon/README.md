@@ -1,13 +1,13 @@
 # Virtual fitting room
 
-This example runs independently of the OpenSpline call service. It has two views.
+Sign in at `/` with a fitting-room username and password. The same account opens both views. Sign out before handing the device to someone else. The fitting room runs independently of the OpenSpline call service.
 
 * **Fitting room** at `/` or `/mirror/` opens a dressed 3D mannequin. Drag the figure, focus it and use the left and right arrow keys, or select **Front**, **Side** or **Back**. Choose **Garment only** for the zoomable cloth viewer. WebGL 2 is required for 3D. The camera stays off until you choose a camera action. When WebGL is unavailable, the opening view uses the sample photo.
 * **Photo studio** at `/?mode=photo` accepts a full-length photo, a camera still or a separate product photo. Choose the garment category and indicate if someone is wearing it. Use **Original** and **Try-on** to compare. Use one item per generation.
 
 ### Try on an outfit
 
-**Take a photo** opens the camera for framing. Select **Capture photo** with the optional three-second timer or use **Open photo** on the opening screen. The shutter saves the source frame in browser memory and closes the camera. Select other outfits, compare with **Original**, or choose **Save photo** to download the current view. **AI fit on photo** uses the existing private login and sends one still to the GPU. Returning to **3D model** or hiding the page clears the local shot.
+**Take a photo** opens the camera for framing. Select **Capture photo** with the optional three-second timer or use **Open photo** on the opening screen. The shutter saves the source frame in browser memory and closes the camera. Select other outfits, compare with **Original**, or choose **Save photo** to download the current view. **AI fit on photo** sends one still to the GPU. Returning to **3D model** or hiding the page clears the local shot.
 
 **Live video** starts continuous camera tracking. **Open video** runs the same preview on a local clip. Choose **Take photo** during playback to freeze a frame for repeated outfit changes. Keep head and shoes visible for a full outfit. Try a slow turn or step sideways. Hold the right hand above the shoulder for 0.8 seconds for the next piece or the left for the previous piece. Lower both hands to rearm. The arrow keys also cycle items when focus is outside the 3D figure.
 
@@ -44,17 +44,25 @@ cd /opt/tryon
 umask 077
 bash app/install.sh
 bash app/mirror.sh
-.venv/bin/python - <<'PY'
-import getpass, hashlib, pathlib
-code = getpass.getpass("Private random access code (16 to 64 characters) ").strip()
-if not 16 <= len(code) <= 64:
-    raise SystemExit("Use a long random code")
-pathlib.Path("app/access.sha256").write_text(hashlib.sha256(code.encode()).hexdigest())
-PY
+.venv/bin/python app/accounts.py demo
 bash app/run.sh
 ```
 
-The first run prepares seven sample results under `/opt/tryon/looks`. Serve `127.0.0.1:8096` using an HTTPS reverse proxy preserving the public Host and Origin headers. The shared code gate is intended for a limited demo. The session lasts four hours. Sign out on shared devices. The photo endpoint accepts still JPEG, PNG and WebP files up to 10 MB and 24 megapixels per image. Camera input and video playback stay on the device until a capture is requested. The app processes submitted images in memory. The reverse proxy handles HTTPS traffic, including the chosen snapshot. Avoid logging request bodies. Only the synthetic samples and their previews are public.
+The account command prompts for a new password. Use a password manager to generate at least 16 characters. The service keeps per-user salts and scrypt hashes in `/opt/tryon/accounts.sqlite3`. Repeat the command with a new username to add an account or an existing username to reset its password. Restart the fitting-room service to revoke all sessions. The signed-in browser gets a secure HTTP-only cookie for 12 hours. The server checks sessions on protected routes and limits failed sign-ins to 12 per minute across the demo.
+
+The first run prepares seven sample results under `/opt/tryon/looks`. Serve `127.0.0.1:8096` using an HTTPS proxy that preserves the public Host, Origin, cookies and X-Fitting headers. Disable proxy caching and avoid logging request bodies. In AWS, use an [EC2 VPC origin for CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html). Allow port 8096 only from the CloudFront service security group. Forward viewer headers, cookies and query strings, require HTTPS from viewers, allow POST and add a randomly generated origin header named `X-Drape-Edge`. Keep its value private. Create `/opt/tryon/edge.json` with permissions 0600 before startup.
+
+```json
+{
+  "domain": "your-distribution.cloudfront.net",
+  "address": "PRIVATE_IPV4_OF_THIS_VM",
+  "secret": "SAME_RANDOM_ORIGIN_HEADER_VALUE_AT_LEAST_32_CHARACTERS"
+}
+```
+
+With this file, the app also listens on the VM's private address and requires the configured Host and origin header. Existing loopback links to the app redirect to the AWS sign-in page. Public resources are limited to sign-in, its sample photo and script, session status, sign-out and health checks.
+
+The photo endpoint accepts still JPEG, PNG and WebP files up to 10 MB and 24 megapixels per image. Camera and video playback stay on the device until a capture is requested. The app processes submitted images in memory. The HTTPS proxy handles the selected snapshot.
 
 ## Optional retail demo
 
@@ -64,4 +72,4 @@ Open `/mirror/?collection=men&demo=roadster` for the live view or `/?collection=
 
 ## Check
 
-Run `node --test motion.test.cjs outline.test.cjs volume.test.cjs presentation.test.cjs foreground.test.cjs showroom.test.cjs` for landmark, outline, gesture, geometry, framing, foreground, mannequin, camera lifecycle and timer checks. Check `/api/health` for `aws-fashn-v1.5` and `/api/catalog` for seven bundled entries with garment masks and joints, plus the optional Roadster item when installed. Verify that signed-out requests to `/api/tryon` and `/fit` return 401 with valid origin and `X-Fitting: 1` headers. Try an MP4 in **Open video** to exercise the same frame loop without a webcam. The frame counter measures local pose processing and preview redraws. Server render time is separate.
+Run `.venv/bin/python -m unittest discover -s app -p test_login.py` from `/opt/tryon` to check access controls without the GPU. Run `node --test motion.test.cjs outline.test.cjs volume.test.cjs presentation.test.cjs foreground.test.cjs showroom.test.cjs login.test.cjs` for sign-in, landmark, outline, gesture, geometry, framing, foreground, mannequin, camera lifecycle and timer checks. Check `/api/health` for `aws-fashn-v1.5` and, after sign-in, `/api/catalog` for seven bundled entries with garment masks and joints, plus the optional Roadster item when installed. Verify that signed-out requests to `/api/tryon` and `/fit` return 401 with valid origin and `X-Fitting: 1` headers. Try an MP4 in **Open video** to exercise the same frame loop without a webcam. The frame counter measures local pose processing and preview redraws. Server render time is separate.

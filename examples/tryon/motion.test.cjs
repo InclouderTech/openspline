@@ -10,7 +10,7 @@ const tools=js.slice(start,end);
 
 function setup() {
   const steps=[];
-  const controls={sign:{open:false}, gesture:{checked:true}, progress:{firstElementChild:{style:{}}}, how:{}};
+  const controls={gesture:{checked:true}, progress:{firstElementChild:{style:{}}}, how:{}};
   const pose=Array.from({length:33},()=>({x:.5,y:.6,visibility:1}));
   pose[11].y=pose[12].y=.35;
   const context={state:{busy:false}, volume:null, $:id=>controls[id], next:step=>steps.push(step),
