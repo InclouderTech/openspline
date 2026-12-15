@@ -7,6 +7,10 @@ const post = (path, data) => fetch(path, {
 });
 let detector, stream, lastPose, request, starting = false, signed = false, tracking = false;
 let fileURL, skeleton, lastSeen=0, direction=0, heldSince=0, latched=false;
+let profile=null, profileAtMs=-Infinity, lastRead=-Infinity, latestPose=null, liveAdvice='';
+let turn=null, maskSupported=true;
+const inputFrame=layer(1,1), inputContext=inputFrame.getContext('2d',{alpha:false});
+const detectorInputLimit=704;
 const playing = () => Boolean(stream || fileURL);
 $('controls').appendChild($('switchTip'));
 
@@ -15,7 +19,9 @@ const studioFits=new Map(), myFits=new Map(), easeByPiece=new Map();
 const activeFit=()=>myFits.get(state.current?.garment.id) || studioFits.get(state.current?.garment.id);
 let cameraSession=0;
 $('controls').prepend($('collections'));
+$('capture').before($('tracker'));
 $('capture').before($('fitOptions'));
+$('capture').before($('depthTools'));
 $('capture').after($('personal'));
 $('ease').oninput=()=>{
   $('widthText').textContent=$('ease').value+'%';
@@ -25,7 +31,10 @@ function updateInfo(){
   if(!state.current)return;
   const mine=myFits.has(state.current.garment.id);
   $('personal').hidden=!mine || !playing();
+  $('tracker').hidden=!playing();
   $('fitOptions').hidden=!playing();
+  $('depthTools').hidden=!volume || !activeFit()?.look;
+  $('turnOption').hidden=!playing();
   $('note').textContent=playing()?(mine?'Your fit · Tracked video':'Live preview · Fit to me sends one frame to AWS'):'Sample model · AI photo';
   if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
@@ -48,6 +57,7 @@ $('men').onclick=()=>selectCollection('men');
 
 function choose(id) {
   if(state.busy) return;
+  volume?.clear();
   selectGarment(id);
   state.smoothed = null;
   document.querySelectorAll('.item').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.id===id)));
@@ -62,9 +72,11 @@ function next(step) {
 }
 
 function gesture(now) {
+  const guidance=volume && $('followTurns').checked?
+    'Face forward first, then turn slowly or step sideways.':'Move side to side while facing forward.';
   if(!lastPose || state.busy || $('sign').open || !$('gesture').checked) {
     direction=0; $('progress').firstElementChild.style.width='0%';
-    $('how').textContent=lastPose?'Move side to side while facing forward.':'Step back into view.';
+    $('how').textContent=lastPose?guidance:'Step back into view.';
     return;
   }
   const raised = (hand,shoulder) => {
@@ -78,7 +90,7 @@ function gesture(now) {
   const fraction=step && !latched ? Math.min(1,(now-heldSince)/800) : 0;
   $('progress').firstElementChild.style.width=(fraction*100)+'%';
   if(fraction>=1) { latched=true; next(step); }
-  $('how').textContent=latched?'Lower your hand to switch again.':step?(step===1?'Next look…':'Previous look…'):'Move side to side while facing forward.';
+  $('how').textContent=latched?'Lower your hand to switch again.':step?(step===1?'Next look…':'Previous look…'):guidance;
 }
 
 // Filter individual joints adaptively. Keep slow movements steady, but follow
@@ -93,7 +105,8 @@ function track(pose,now) {
     if(!prev || now-lastSeen>180) return p;
     const old=prev[i], distance=Math.hypot(old.x-p.x,old.y-p.y);
     const alpha=Math.min(.95,.38+distance*14);
-    return {...p,x:old.x+(p.x-old.x)*alpha,y:old.y+(p.y-old.y)*alpha};
+    return {...p,x:old.x+(p.x-old.x)*alpha,y:old.y+(p.y-old.y)*alpha,
+            z:Number.isFinite(p.z)?blend(old.z??p.z,p.z,alpha):p.z};
   });
   lastSeen=now;
   return skeleton;
@@ -101,17 +114,27 @@ function track(pose,now) {
 
 // Draw a fitted garment using the same pose data that drives gesture controls.
 function draw() {
-ctx.drawImage(video, 0,0,canvas.width,canvas.height);
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
   updateAnchors(lastPose);
-  if(state.current && state.smoothed && lastPose) {
-    wear(activeFit()?.look,lastPose,Number($('ease').value)/100);
+  const aspect=canvas.width/canvas.height;
+  liveAdvice=jointAdvice(latestPose,aspect);
+  const currentProfile=performance.now()-profileAtMs<600?profile:null;
+  const rotated=volume && turn?.active && $('followTurns').checked;
+  if(state.current && (state.smoothed || rotated) && lastPose) {
+    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,turn);
   }
+  if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
   if(playing()) {
-    tracking = !!state.smoothed && lastPose[11].x>lastPose[12].x && [11,12,23,24,27,28].every(i=>{
-      const p = lastPose?.[i];
-      return p && p.visibility>.45 && p.x>0 && p.x<1 && p.y>0 && p.y<.995;
-    });
-    $('hint').classList.toggle('hidden',tracking);
+    tracking = !!state.smoothed && !liveAdvice && (!turn || turn.straight);
+    if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
+    if(!tracking && !liveAdvice)liveAdvice='Keep the whole garment in frame';
+    const trackingText=!lastPose?'Finding body…':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
+    if($('trackingMode').textContent!==trackingText){
+      $('trackingMode').textContent=trackingText;
+      $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
+    }
+    $('hint').textContent=liveAdvice;
+    $('hint').classList.toggle('hidden',!liveAdvice);
     $('capture').disabled = state.busy || !tracking;
   }
 }
@@ -122,7 +145,7 @@ function sample() {
   $('progress').firstElementChild.style.width='0%';
   canvas.classList.remove('mirror');
   canvas.width = 600; canvas.height = 900;
-const still=studioFits.get(state.current?.garment.id)?.image;
+  const still=studioFits.get(state.current?.garment.id)?.image;
   if(still)ctx.drawImage(still,0,0,600,900);
   lastPose=null; state.smoothed=null;
   $('hint').classList.add('hidden');
@@ -131,20 +154,64 @@ const still=studioFits.get(state.current?.garment.id)?.image;
   $('fps').textContent = '';
 }
 
+function resetTracking(){
+  turn=null; profile=null; skeleton=null; latestPose=null; lastPose=null;
+  lastRead=profileAtMs=-Infinity; lastSeen=0; state.smoothed=null;
+}
+
+function readPose(now) {
+  const result=detector.detectForVideo(inputFrame,performance.now());
+  try {
+    latestPose=result.landmarks?.[0] || null;
+    lastPose=track(latestPose,now);
+    const oldTurn=turn;
+    turn=turnEstimate(lastPose,result.worldLandmarks?.[0],canvas.width,canvas.height,oldTurn);
+    if(turn?.active)turn.projection=oldTurn?.projection;
+    if(!lastPose){profile=null;profileAtMs=-Infinity;}
+    if(profile && turn && !turn.straight && now-profileAtMs<600)profileAtMs=now;
+    // Avoid a full-resolution GPU readback on every display frame. Pose
+    // coordinates update at video rate, outline proportions at up to 10 Hz.
+    if(maskSupported && latestPose && result.segmentationMasks?.length && now-lastRead>=100) {
+      lastRead=now;
+      try {
+        const mask=result.segmentationMasks[0];
+        if(!turn || turn.straight){
+          const outline=measuredProfile(latestPose,mask,now-profileAtMs<600?profile:null);
+          if(outline){profile=outline; profileAtMs=now;}
+        } else if(turn.active){
+          turn.projection=projectedTorso(latestPose,mask,turn.span*mask.width/canvas.width,turn.projection);
+        }
+      } catch(error) {
+        maskSupported=false;
+        console.warn('Using pose without outline',error.name);
+      }
+    }
+  } finally { result.close?.(); }
+}
+
+function resizeVideo(){
+  canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  resetTracking();
+  const scale=Math.min(1,detectorInputLimit/Math.max(1,canvas.width,canvas.height));
+  inputFrame.width=Math.max(1,Math.round(canvas.width*scale));
+  inputFrame.height=Math.max(1,Math.round(canvas.height*scale));
+}
+
 function frame(now) {
   if(!playing()) return;
   try {
-    if(video.currentTime!==state.lastVideoTime && video.readyState>=2) {
+    if(!$('orbit').open && video.currentTime!==state.lastVideoTime && video.readyState>=2) {
       state.lastVideoTime = video.currentTime;
       if(canvas.width!==video.videoWidth || canvas.height!==video.videoHeight) {
-        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-        state.smoothed = null;
+        resizeVideo();
       }
-      lastPose = track(detector.detectForVideo(video, performance.now()).landmarks?.[0],now);
+      inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
+      readPose(now);
       draw(); gesture(now); tickFps(now);
     }
     request = requestAnimationFrame(frame);
-  } catch {
+  } catch(err) {
+    console.warn('Pose tracker stopped',err.name);
     stop();
     status('Tracking stopped. Try the photo studio or restart the camera.');
   }
@@ -152,7 +219,10 @@ function frame(now) {
 
 function stop(restore=true) {
   cameraSession++;
+  resetTracking();
   myFits.clear();
+  volume?.clear();
+  if($('orbit').open)$('orbit').close();
   $('personal').hidden=true;
   $('result-img').removeAttribute('src'); $('download').removeAttribute('href');
   if($('sign').open)$('sign').close();
@@ -193,7 +263,7 @@ async function begin(file) {
     $('camera').textContent = file?'Stop video':'Stop camera';
     updateInfo();
     status(''); fpsFrames=0; fpsStart=performance.now();
-    state.smoothed = null;
+    resizeVideo();
     request = requestAnimationFrame(frame);
   } catch {
     stop();
@@ -259,13 +329,14 @@ async function capture() {
     if(!playing() || !tracking || document.hidden) {
       status('Capture cancelled. Keep your whole body visible.'); return;
     }
-    status(''); flash();
-    const crop=portraitCrop();
-    if(state.smoothed.left_hip) {
-      const body=state.smoothed;
-      const cx=(body.left_hip[0]+body.right_hip[0])/2;
-      crop.x=Math.max(0,Math.min(canvas.width-crop.w,Math.round(cx-crop.w/2)));
+    const advice=jointAdvice(latestPose,canvas.width/canvas.height,true);
+    if(advice || (turn && !turn.straight)) {
+      status((advice||'Face forward')+'. Then tap Fit to me again.');return;
     }
+    status(''); flash();
+    const crop=poseCrop(latestPose,canvas.width,canvas.height);
+    const reference=pointsOn(latestPose,canvas.width,canvas.height).map(
+      ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]);
     const person=frameToDataURL(video,crop);
     $('capture').textContent='Fitting on GPU…';
     status('Fitting one frame. You can keep moving.');
@@ -278,7 +349,7 @@ async function capture() {
     image.src=data.image;
     await image.decode();
     if(sessionAtStart!==cameraSession)return;
-    const look=buildLook(image,data.fit,garment);
+    const look=buildLook(image,data.fit,garment,reference);
     if(!look) {
       status('Could not track this pose. Face forward with arms apart and retry.');
       showResult({image:data.image});
@@ -304,12 +375,13 @@ $('review').onclick=()=>{
   if(fit && !state.busy) { state.busy=true; showResult({image:fit.image.src}); }
 };
 $('clearFit').onclick=()=>{
+  volume?.clear();
   myFits.delete(state.current.garment.id);easeByPiece.delete(state.current.garment.id);updateInfo();
 };
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
-  if($('sign').open) return;
+  if($('sign').open || $('orbit').open) return;
   if(state.busy) {
     if(e.key==='Escape' && !$('result').classList.contains('hidden')) $('close').click();
     return;
@@ -333,6 +405,7 @@ async function start() {
     await image.decode();
     studioFits.set(garment.id,{image,look:buildLook(image,garment.fit,garment)});
   }));
+  setupVolume();
   selectCollection(collection);
   detector=await loadPose();
   status('');

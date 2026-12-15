@@ -12,11 +12,28 @@
  <button id="women" aria-pressed="true">Women</button>
  <button id="men" aria-pressed="false">Men</button>
 </div>
-<div id="fitOptions">
+<div id="tracker" hidden>
+ <span id="trackingMode">Finding body…</span>
+ <label><input id="showJoints" type="checkbox"> Pose guides</label>
+</div>
+<div id="fitOptions" hidden>
  <label for="ease">Adjust width</label>
  <input type="range" min="85" max="129" step="1" value="104" id="ease">
  <output for="ease" id="widthText">104%</output>
 </div>
+<div id="depthTools" hidden>
+ <button id="inspect" type="button" aria-haspopup="dialog"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2 22 7.5v9L12 22 2 16.5v-9zM2 7.5 12 13 22 7.5M12 13v9"/></svg> View in 3D</button>
+ <label id="turnOption" hidden><input id="followTurns" type="checkbox" checked> 3D turns</label>
+</div>
+<dialog id="orbit" aria-labelledby="orbitTitle">
+ <div class="orbitTitle"><div><span id="orbitSource"></span><h2 id="orbitTitle"></h2></div><button id="orbitClose" aria-label="Close 3D view">×</button></div>
+ <canvas id="orbitCanvas" aria-label="3D garment. Drag to rotate or use arrow keys." tabindex="0"></canvas>
+ <div class="orbitControls" role="group" aria-label="View angle">
+  <button id="viewFront">Front</button><button id="viewSide">Side</button><button id="viewBack">Back</button>
+  <label>Zoom <input type="range" min="75" max="190" value="100" id="orbitZoom"></label>
+ </div>
+ <p id="orbitNote">Drag to rotate and tilt. The sides and back are estimated from the front photo.</p>
+</dialog>
 <div id="personal" hidden>
  <button id="review">View fitted photo</button>
  <button id="clearFit">Clear fit</button>

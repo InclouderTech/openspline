@@ -8,9 +8,12 @@ function layer(w,h) {
   const c=document.createElement('canvas'); c.width=w; c.height=h;
   return c;
 }
-function buildLook(img,fit,garment) {
+function buildLook(img,fit,garment,reference=null) {
   if(!fit) return null;
-  const {width:w,height:h,joints:p,runs}=fit;
+  const {width:w,height:h,joints,runs}=fit;
+  // Match the captured user's pose to the rendered output. Require agreement
+  // with the second detector before correcting the source joint locations.
+  const p=alignJoints(joints,reference,w,h);
   const source=layer(w,h), base=source.getContext('2d');
   base.drawImage(img,0,0,w,h);
   const raw=base.getImageData(0,0,w,h).data;
@@ -53,8 +56,25 @@ function buildLook(img,fit,garment) {
       if(longSleeves && y>elbow[1]-span*.07) put(2+2*side);
     }
   }
+  const profile=sourceProfile(p,alpha,planes[0].data,w,h,bottom);
+  const limbWidths=planes.slice(1).map((plane,index)=>{
+    const i=(bottom?6:0)+Math.floor(index/2)*3+index%2;
+    const a=p[i], b=p[i+1], l=dist(a,b);
+    if(l<3)return null;
+    const axis=[(b[1]-a[1])/l,(a[0]-b[0])/l];
+    function inside(x,y) {
+      if(x<0||x>=w||y<0||y>=h)return false;
+      return plane.data[(Math.floor(y)*w+Math.floor(x))*4+3]>80;
+    }
+    const widths=[];
+    for(const f of [.3,.45,.6]){
+      const run=crossSection(inside,lerpPoint(a,b,f),axis,span);
+      if(run)widths.push((run[0]+run[1])/span);
+    }
+    return median(widths);
+  });
   planes.forEach((data,i)=>textures[i].getContext('2d').putImageData(data,0,0));
-  return {textures,p,span,bottom,longSleeves,garment};
+  return {textures,p,span,bottom,longSleeves,garment,profile,limbWidths,runs};
 }
 
 function drawSegment(texture,a,b,c,d,wide) {
@@ -69,15 +89,20 @@ function drawSegment(texture,a,b,c,d,wide) {
   ctx.drawImage(texture,0,0);
 }
 
-function wear(look,pose,ease) {
+function wear(look,pose,ease,outline,turn=null) {
   if(!look || !pose)return;
   const {textures,p,span,bottom,longSleeves}=look;
-  const ids=[12,14,16,11,13,15,24,26,28,23,25,27];
-  const t=ids.map(id=>[pose[id].x*canvas.width,pose[id].y*canvas.height]);
+  const t=pointsOn(pose,canvas.width,canvas.height);
   const shoulders=mid(t[0],t[3]), hips=mid(t[6],t[9]);
   const torso=dist(hips,shoulders);
-  if(t[3][0]-t[0][0]<torso*.18 || hips[1]-shoulders[1]<canvas.height*.05)return;
+  if(hips[1]-shoulders[1]<canvas.height*.05)return;
+  if(turn && renderTurn(look,pose,t,ease,outline,turn)) {
+    restoreHands(pose,turn.span,longSleeves);
+    return;
+  }
+  if(t[3][0]-t[0][0]<torso*.18)return;
   const shirt=look.garment.category==='tops';
+  const factors=widthProfile(look.profile,outline,shirt);
   const dress=look.garment.category==='one-pieces' && look.garment.id!=='kurta';
   // The base shirt collar and waistband can otherwise peek through a fitted
   // JPEG. Give the neck and waist independent allowances without scaling arms.
@@ -108,14 +133,24 @@ function wear(look,pose,ease) {
     const j=y<refs[1][1]?0:y<refs[2][1]?1:2;
     const f=(y-refs[j][1])/Math.max(1,refs[j+1][1]-refs[j][1]);
     const a=lines[j], b=lines[j+1], z=clamp(f,0,1);
-    return [blend(a[0],b[0],f),blend(a[1],b[1],f),blend(a[2],b[2],z),blend(a[3],b[3],z),blend(refs[j][0],refs[j+1][0],f)];
+    const garmentScale=blend(a[2],b[2],z);
+    const correction=profileAt(factors,j+f);
+    const fittedScale=correction>1?Math.max(garmentScale,width*correction):garmentScale*correction;
+    return [blend(a[0],b[0],f),blend(a[1],b[1],f),fittedScale,blend(a[3],b[3],z),blend(refs[j][0],refs[j+1][0],f)];
   }
   ctx.save();
   const limbs=()=>{
     for(let side=0;side<2;side++) {
       const i=(bottom?6:0)+3*side;
-      drawSegment(textures[1+side*2],p[i],p[i+1],t[i],t[i+1],bottom?lower:width);
-      if(bottom||longSleeves) drawSegment(textures[2+side*2],p[i+1],p[i+2],t[i+1],t[i+2],bottom?lower:width);
+      function limbScale(part){
+        const n=side*2+part;
+        const observed=outline?.limbs[(bottom?4:0)+n];
+        const source=look.limbWidths[n];
+        const ratio=observed&&source?clamp(observed*1.06/source,1,1.30):1;
+        return (bottom?lower:width)*ratio;
+      }
+      drawSegment(textures[1+side*2],p[i],p[i+1],t[i],t[i+1],limbScale(0));
+      if(bottom||longSleeves) drawSegment(textures[2+side*2],p[i+1],p[i+2],t[i+1],t[i+2],limbScale(1));
     }
   };
   if(bottom)limbs();
@@ -134,12 +169,16 @@ function wear(look,pose,ease) {
   }
   if(!bottom)limbs();
   ctx.restore();
+  restoreHands(pose,scale*span,longSleeves);
+}
+
+function restoreHands(pose,span,longSleeves){
   // Return the wearer's forearms and hands to the foreground across the fabric.
   for(const side of [0,1]) {
     const wrist=pose[15+side], hand=pose[19+side], elbow=pose[13+side];
     if(wrist.visibility<.65 || hand.visibility<.55 || wrist.z>pose[23+side].z+.04) continue;
     const path=new Path2D();
-    const radius=Math.max(2,scale*span*.083);
+    const radius=Math.max(2,span*.083);
     const cuff={x:blend(elbow.x,wrist.x,.18),y:blend(elbow.y,wrist.y,.18)};
     for(const [a,b] of longSleeves?[[wrist,hand]]:[[cuff,wrist],[wrist,hand]]) {
       for(let j=0;j<=12;j++) {

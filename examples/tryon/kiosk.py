@@ -76,6 +76,7 @@ def frontend():
                     '  "/mirror/pose.task";')
     js = js.replace('btn.title = g.name;', 'btn.title = g.name; btn.setAttribute("aria-label",g.name);')
     js = js.replace("selectGarment(g.id);", "choose(g.id);")
+    js = js.replace("numPoses: 1,", "numPoses: 1, outputSegmentationMasks: true, minTrackingConfidence: 0.6,")
     if 'https://' in js:
         raise RuntimeError("Unexpected external endpoint in live mirror")
     notice = "Adapted from MANUJMEHROTRA/real_time_model (Apache 2.0, /mirror/LICENSE). Modified for AWS hosting, local assets, camera consent and rendering."
@@ -89,7 +90,8 @@ def frontend():
     css = (ROOM / "frontend/style.css").read_text()
     return {
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
-        "app.js": ("text/javascript", "// " + notice + "\n" + js + (APP / "wear.js").read_text() + "\n" + (APP / "mirror.js").read_text()),
+        "app.js": ("text/javascript", "// " + notice + "\n" + js + "\n".join(
+            (APP / name).read_text() for name in ("outline.js", "wear.js", "volume.js", "mirror.js"))),
         "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
     }
 

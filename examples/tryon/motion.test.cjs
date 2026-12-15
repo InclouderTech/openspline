@@ -13,7 +13,7 @@ function setup() {
   const controls={sign:{open:false}, gesture:{checked:true}, progress:{firstElementChild:{style:{}}}, how:{}};
   const pose=Array.from({length:33},()=>({x:.5,y:.6,visibility:1}));
   pose[11].y=pose[12].y=.35;
-  const context={state:{busy:false}, $:id=>controls[id], next:step=>steps.push(step),
+  const context={state:{busy:false}, volume:null, $:id=>controls[id], next:step=>steps.push(step),
                  direction:0, heldSince:0, latched:false, lastPose:pose, skeleton:null, lastSeen:0};
   vm.runInNewContext(tools,context);
   return {steps,pose,context,controls};
@@ -56,7 +56,7 @@ test('follow a lateral step while damping small landmark movements',()=>{
   assert.ok(c.track(move(.7),115)[11].x>.68);
 });
 
-const renderer=readFileSync(__dirname+'/wear.js','utf8');
+const renderer=readFileSync(__dirname+'/outline.js','utf8')+'\n'+readFileSync(__dirname+'/wear.js','utf8');
 test('rotating an arm preserves both joints and the requested sleeve width',()=>{
   let transform;
   const c={ctx:{setTransform:(...m)=>{transform=m;}, drawImage:()=>{}}};

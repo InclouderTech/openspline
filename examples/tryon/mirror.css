@@ -49,6 +49,35 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
 #collections button[aria-pressed=true]{color:white;background:var(--accent)}
 #personal button{background:#e1ebe5;font-size:13px}
 #fitOptions{font-size:13px}
+#depthTools,#inspect,#turnOption,.orbitTitle,.orbitControls,.orbitControls label{display:flex;align-items:center;gap:8px}
+#inspect,.orbitControls button,#orbitClose{border:1px solid #c1d1c9;background:#f8faf7;color:var(--fg);font:600 14px system-ui;padding:10px 12px;border-radius:10px;cursor:pointer}
+#inspect{justify-content:center;flex:1;background:#e3eeea;border-color:transparent}
+#inspect:hover,.orbitControls button:hover,#orbitClose:hover{background:#d1e5dd}
+#turnOption{font-size:13px;gap:4px;cursor:pointer}
+#followTurns,#orbitZoom{margin:0;accent-color:var(--accent)}
+#orbit{background:var(--bg);width:min(658px,94vw);max-width:94vw;max-height:96dvh;padding:18px;overflow:auto}
+.orbitTitle{justify-content:space-between;margin-bottom:14px}
+#orbitSource{font:600 11px system-ui;text-transform:uppercase;letter-spacing:1.5px;color:#437663}
+#orbitClose{font-size:24px;line-height:1;padding:7px 11px;border-radius:50%;flex:none}
+#orbitZoom{padding:0;width:100px}
+#orbitCanvas{display:block;width:100%;height:clamp(180px,calc(100dvh - 244px),630px);touch-action:none;cursor:grab;background:radial-gradient(ellipse at 55% 38%,#fffcf6,#e5dcd0);border-radius:12px;outline-offset:3px}
+#orbitCanvas:active{cursor:grabbing}
+#orbitCanvas:focus:not(:focus-visible){outline:none}
+.orbitControls{margin-top:14px;flex-wrap:wrap}
+.orbitControls label{margin-left:auto;font-size:13px}
+#orbitNote{margin:12px 0 0;color:var(--muted);font-size:13px}
+@media(max-width:500px){
+ #orbit{padding:10px}.orbitControls{gap:4px}.orbitControls button{font-size:12px;padding:8px}
+ #orbitZoom{width:72px}.orbitControls label{gap:4px;font-size:12px}
+ #inspect{padding:6px 10px;font-size:13px}
+}
+#tracker{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:5px}
+#tracker label{cursor:pointer;white-space:nowrap}
+#showJoints{accent-color:var(--accent);margin:0 2px 0 0;vertical-align:-2px}
+#trackingMode{display:flex;gap:6px;align-items:center;font-weight:600}
+#trackingMode::before{content:"";background:#b48236;border-radius:50%;width:8px;height:8px;flex:none}
+#trackingMode[data-ready=true]::before{background:#148565}
+#stage #hint{top:auto;bottom:68px;max-width:60%;padding:9px 16px;transform:translateX(-50%);border-radius:22px;font-size:14px;left:calc(50% - 140px)}
 #ease{accent-color:var(--accent);flex:1;min-width:50px}
 #carousel.short{grid-template-columns:repeat(2,minmax(0,1fr))}
 #carousel.short .item{height:clamp(86px,17vh,156px);aspect-ratio:auto}
@@ -57,6 +86,8 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
 #stage:has(.mirror) #controls{gap:12px}
 #stage:has(.mirror) #garment-name::before{display:none}
 @media(max-width:800px){
+ #stage #hint{top:67px;bottom:auto;left:50%;max-width:92%;width:max-content;font-size:12px}
+ #stage:has(.mirror) #controls{max-height:50dvh}
  #stage,#stage:has(.mirror){width:94vw;grid-template-columns:minmax(0,1fr);grid-template-rows:58px minmax(0,1fr) auto 42px;gap:0}
  header{gap:4px}h1{font-size:23px;letter-spacing:-1px}.home,#camera{font-size:12px}#camera{padding:10px}
  #controls{gap:9px;padding-top:12px}#garment-name{font-size:26px;text-align:center;letter-spacing:-.7px}
