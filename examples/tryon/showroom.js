@@ -74,6 +74,44 @@ function savePhoto(){
   finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }
 const modelVisible=()=>!$('displayCase').hidden;
+let frameChoice='auto',guideAt=-Infinity;
+function guidedCamera(photoMode){
+  if(state.busy || starting || !state.current)return;
+  productUI.frameCamera(state.current.garment,choice=>{
+    if(playing())stop();
+    frameChoice=choice;
+    begin(null,photoMode);
+  });
+}
+function shotAdvice(pose,w,h,full){
+  if(full)return jointAdvice(pose,w/h,true);
+  const advice=topAdvice(pose,w,h);
+  if(advice)return advice;
+  const span=(pose[11].x-pose[12].x)*w;
+  if(pose[0].y*h<span*.31)return 'Leave some space above your head';
+  if(pose[12].x*w<span*.32 || (1-pose[11].x)*w<span*.32)return 'Center both sleeves in the frame';
+  if((1-(pose[11].y+pose[12].y)/2)*h<span*1.05)return 'Step back to include your waist';
+  return '';
+}
+function updateShotGuide(now){
+  if(now-guideAt<135)return;
+  guideAt=now;
+  const full=frameChoice==='full';
+  const guide=$('shotGuide');
+  let advice=full?'Keep your head and shoes in view':'Center your face, shoulders and waist';
+  let result;
+  if(detector){
+    try{
+      inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
+      result=detector.detectForVideo(inputFrame,performance.now());
+      advice=shotAdvice(result.landmarks?.[0],canvas.width,canvas.height,full);
+    }catch{ /* Keep the manual guide if tracking is unavailable. */ }
+    finally{result?.close?.();}
+  }
+  const cue=(full?'Full body':'Waist up')+' · '+(advice||'Ready, hold still');
+  if(guide.textContent!==cue)guide.textContent=cue;
+  guide.dataset.ready=String(!advice);
+}
 function setView(mode){
   const idle=mode==='model',still=mode==='photo';
   framingPhoto=mode==='shoot';
@@ -83,6 +121,8 @@ function setView(mode){
   stage.classList.toggle('frozen',still);
   $('startModes').hidden=!idle;
   $('snapTools').hidden=!framingPhoto;
+  $('shotGuide').hidden=!framingPhoto;
+  if(framingPhoto){guideAt=-Infinity;$('shotGuide').textContent='';}
   $('stillTools').hidden=!still;
   $('resumeLive').hidden=!(still||framingPhoto) || !detector;
   $('freeze').hidden=mode!=='live';
@@ -139,8 +179,8 @@ function showModel(){
 function setupShowroom(){
   const surface=$('figure');
   $('capture').before($('startModes'));
-  $('photoStart').onclick=()=>begin(null,true);
-  $('videoStart').onclick=()=>begin();
+  $('photoStart').onclick=()=>guidedCamera(true);
+  $('videoStart').onclick=()=>guidedCamera(false);
   surface.onpointerdown=e=>{
     if(!e.isPrimary)return;
     cancelAnimationFrame(figureRAF);
@@ -180,12 +220,12 @@ function setupShowroom(){
     if(state.busy)return;
     cancelShutter();
     if(framingPhoto){setView('live');placement=null;updateInfo();status('');}
-    else {stop();begin();}
+    else guidedCamera(false);
   };
   $('retake').onclick=()=>{
     if(state.busy || starting)return;
     if(canvas.classList.contains('unflipped'))$('stillFile').click();
-    else {stop();begin(null,true);}
+    else guidedCamera(true);
   };
   $('refitPhoto').onclick=()=>{if(photoStill && fittedPhoto())renderSelection(true);};
   $('compare').onclick=()=>{originalPhoto=!originalPhoto;draw();};

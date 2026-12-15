@@ -24,6 +24,51 @@ test('the display mannequin is closed over finite rings and fits the depth buffe
     }
   }
 });
+test('a linked item uses its own product image on a frozen still and on retry',async()=>{
+  const {c,requests,original}=stillFixture(null);
+  const linked={image:'garment JPEG',kind:'model',category:'tops',short:false};
+  c.state.current.garment={id:'linked',category:'tops',linked};
+  await c.capture();await c.renderSelection(true);
+  assert.deepEqual(requests.map(r=>r.url),['/api/linked?photo=1','/api/linked?photo=retry']);
+  for(const r of requests){
+    assert.equal(r.data.person_image,original.original);
+    assert.equal(r.data.product,linked);
+  }
+});
+test('choosing camera framing precedes camera access in both modes',()=>{
+  for(const photo of [false,true]){
+    const {c,events}=mock();
+    c.state.current={garment:{category:'tops',name:'Navy shirt'}};
+    let confirm;
+    c.playing=()=>false;
+    c.productUI={frameCamera(g,fn){assert.equal(g.category,'tops');confirm=fn;}};
+    c.begin=(file,mode)=>{assert.equal(mode,photo);events.push('start');};
+    c.guidedCamera(photo);
+    assert.deepEqual(events,[]);
+    confirm('full');
+    assert.deepEqual(events,['start']);
+    assert.equal(run('frameChoice',c),'full');
+  }
+});
+test('framing distinguishes portrait and full-body guidance and releases pose results',()=>{
+  const {c,$,events}=mock();
+  const pose=Array.from({length:33},()=>({x:.5,y:.3}));
+  pose[11]={x:.65,y:.4};pose[12]={x:.35,y:.4};
+  c.topAdvice=()=>'';c.jointAdvice=()=>'Show your shoes';
+  assert.equal(c.shotAdvice(pose,600,800,true),'Show your shoes');
+  assert.equal(c.shotAdvice(pose,600,800,false),'');
+  pose[0].y=.01;
+  assert.match(c.shotAdvice(pose,600,800,false),/above your head/);
+  pose[0].y=.2;pose[11].y=pose[12].y=.88;
+  assert.match(c.shotAdvice(pose,600,800,false),/waist/);
+  c.canvas.width=600;c.canvas.height=800;$('shotGuide').dataset={};
+  c.inputContext.drawImage=()=>{};
+  c.detector.detectForVideo=()=>({landmarks:[pose],close(){events.push('released');}});
+  c.setView('shoot');c.updateShotGuide(20);c.updateShotGuide(50);
+  assert.deepEqual(events,['released']);
+  assert.match($('shotGuide').textContent,/waist/);
+  c.setView('photo');assert.equal($('shotGuide').hidden,true);
+});
 
 function stillFixture(fit){
   const {c,$,events}=mock();

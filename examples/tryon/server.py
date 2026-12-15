@@ -10,6 +10,7 @@ import time
 
 from aiohttp import web
 from accounts import Accounts
+from products import import_link
 from engine import APP, ASSETS, LOOKS, SAMPLES, MENS, Fitting, decode, reference
 
 LIMIT = 10*1024*1024
@@ -18,7 +19,8 @@ SESSION_TTL = 12 * 3600
 PUBLIC = {"/login", "/login.js", "/login-look.jpg", "/session", "/logout", "/api/health"}
 PAGES = {"/", "/mirror/", "/mirror"}
 IMAGES = {f"{k}.jpg" for k in ("person","man",*SAMPLES)} | {f"{k}-result.jpg" for k in SAMPLES}
-STATIC = {"index.html":"text/html","style.css":"text/css","app.js":"text/javascript"}
+STATIC = {"index.html":"text/html","style.css":"text/css","app.js":"text/javascript",
+          "product-ui.js":"text/javascript", "product-ui.css":"text/css"}
 
 
 @web.middleware
@@ -57,7 +59,7 @@ class Studio:
         self.errors = deque()
         self.task = None
         self.app = web.Application(middlewares=[guard, self.protect],client_max_size=2*LIMIT+4096)
-        for name in ("/","/style.css","/app.js"):
+        for name in ("/","/style.css","/app.js","/product-ui.js","/product-ui.css"):
             self.app.router.add_get(name,self.page)
         self.app.router.add_get("/looks/{file}",self.sample)
         self.app.router.add_get("/session",self.session)
@@ -66,6 +68,7 @@ class Studio:
         self.app.router.add_post("/login",self.login)
         self.app.router.add_post("/logout",self.logout)
         self.app.router.add_post("/fit",self.fit)
+        self.app.router.add_post("/api/product",import_link)
 
     @web.middleware
     async def protect(self, request, handler):
@@ -163,7 +166,7 @@ class Studio:
         try:
             async for part in await request.multipart():
                 field=getattr(part,"name",None)
-                if field not in ("person","garment","preset","category","kind","model") or field in content:
+                if field not in ("person","garment","preset","category","kind","model","sleeve") or field in content:
                     raise web.HTTPBadRequest()
                 file=field in ("person","garment")
                 buf=bytearray()
@@ -186,7 +189,8 @@ class Studio:
         person=decode(BytesIO(data["person"]) if "person" in data else ASSETS/("man.png" if male else "person.png"))
         item=decode(BytesIO(data["garment"]) if "garment" in data else reference(data["preset"])[0])
         return self.engine.render(person,item,data["category"],data["kind"],secrets.randbits(30),
-                                  photo=True, short=data.get("preset") == "polo")
+                                  photo=True, short=data.get("preset") == "polo" or
+                                  ("garment" in data and data.get("sleeve") == "short"))
 
     async def fit(self, request):
         if not self.authorized(request):

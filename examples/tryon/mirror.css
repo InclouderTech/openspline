@@ -480,3 +480,13 @@ dialog button{flex:1}.error{color:#a32e13}
  #stage.shooting #snapTools{grid-template-columns:auto auto}
  #stage.shooting #snapTools label{grid-column:1/-1;justify-content:center}
 }
+#stage #collections #addProduct{color:#165847;white-space:nowrap;background:#fff;border:1px solid #bfd2c7;flex:1.1}
+#stage #collections #addProduct:hover{background:#e0eee7}
+#stage #garment-name,#stage #lookLabel{overflow-wrap:anywhere}
+#stage.presenting:not(.opening,.tallSource) #garment-name{max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shotGuide:not([hidden]){position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:5;background:#1b2426db;color:white;font:600 15px/1.4 system-ui;text-align:center;padding:10px 18px;border-radius:22px;width:max-content;max-width:90%;pointer-events:none}
+#shotGuide[data-ready=true]{background:#125b49ef}
+@media(max-width:420px){
+ #stage.presenting #controls #collections,#stage.opening #controls #collections{gap:1px;padding:1px}
+ #stage.presenting #controls #collections button,#stage.opening #controls #collections button{font-size:11px;padding:7px 2px}
+}

@@ -7,6 +7,8 @@
 <title>Drape · Virtual fitting room</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/product-ui.css">
+<script defer src="/product-ui.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -59,6 +61,7 @@
     <button class="piece" data-key="pants" aria-pressed="false"><span><img src="/looks/pants.jpg" alt="Camel pleated trousers"><svg><use href="#check"/></svg></span>Trousers</button>
    </div>
    <a id="productLink" class="link" target="_blank" rel="noopener noreferrer" hidden>View on Myntra ↗</a>
+   <button class="wide" id="addProduct" aria-haspopup="dialog">+ Add product link</button>
    <button class="wide" id="own"><svg><use href="#upload"/></svg>Upload a garment</button>
    <input id="clothFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
    <div id="custom" hidden>
@@ -80,7 +83,7 @@
 </dialog>
 <dialog id="booth">
  <button class="close" aria-label="Close">×</button><h2>Step into frame</h2>
- <p>Keep your head and shoes visible. The photo stays on this device until you generate a look.</p>
+ <p><span id="shotAdvice"></span> The photo stays on this device until you generate a look.</p>
  <div id="live"><video id="cameraView" autoplay playsinline muted></video><output id="count"></output></div>
  <div class="row"><button id="snap">Capture now</button><button id="timer">10 second timer</button></div>
  <p id="cameraError" role="alert"></p>

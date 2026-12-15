@@ -43,7 +43,7 @@ function buildLook(img,fit,garment,reference=null) {
   const planes=textures.map(c=>c.getContext('2d').createImageData(w,h));
   const span=dist(p[0],p[3]);
   const bottom=garment.category==='bottoms';
-  const longSleeves=['kurta','top','roadster'].includes(garment.id);
+  const longSleeves=garment.linked?!bottom && !garment.linked.short:['kurta','top','roadster'].includes(garment.id);
   const center=mid(p[6],p[9])[0];
   const at=(a,b,y)=>blend(a[0],b[0],clamp((y-a[1])/Math.max(1,b[1]-a[1]),0,1));
   const splits=[0,3].map(i=>blend(p[i+6][1],p[i+7][1],.35));
@@ -111,7 +111,7 @@ function buildLook(img,fit,garment,reference=null) {
     base.putImageData(pixels,0,0);
     chest=source;
   }
-  const cuffs=garment.id==='polo'?[0,3].map(i=>cuffDistance(p[i],p[i+1],span,(x,y)=>
+  const cuffs=(garment.id==='polo'||garment.linked?.short)?[0,3].map(i=>cuffDistance(p[i],p[i+1],span,(x,y)=>
     x<0||y<0||x>=w||y>=h?0:alpha[Math.floor(y)*w+Math.floor(x)]?4:2)):[];
   return {textures,p,span,bottom,longSleeves,garment,profile,limbWidths,runs,chest,seam,cuffs};
 }
@@ -181,7 +181,7 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
     }
   }
   const t=shirt?shirtPoints(points,look,face,pose,upper):points;
-  const polo=['polo','roadster'].includes(look.garment.id);
+  const polo=['polo','roadster'].includes(look.garment.id)||!!look.garment.linked?.short;
   if(polo && upper && !longSleeves){
     // A cropped elbow is unreliable. Prefer the observed shirt-to-skin
     // boundary and keep the change bounded when sleeves are much longer.

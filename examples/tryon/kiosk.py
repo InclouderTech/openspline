@@ -11,6 +11,7 @@ from aiohttp import web
 import httpx
 from engine import APP, HOME, SAMPLES, LOOKS, MENS, decode, reference
 from fitted import describe, live_top
+from products import linked_inputs
 
 MIRROR = HOME / "mirror"
 ROOM = MIRROR / "room"
@@ -37,12 +38,25 @@ class LocalRender(TryOnBackend):
         garment = decode(path)
         category = SAMPLES[req.garment.id]
         metadata = fit_result.get()
-        mode = (metadata or {}).get("photo")
         seed = 17 if req.garment.id in {"dress", "kurta"} else 42
+        return self.render(person, garment, category, kind, req.garment.id == "polo", metadata, seed)
+
+    def process_linked(self, args):
+        body, metadata = args
+        inputs = linked_inputs(body)
+        return self.render(*inputs, metadata, sample="sample" in body)
+
+    def render(self, person, garment, category, kind, short, metadata, seed=42, sample=False):
+        mode = (metadata or {}).get("photo")
         if mode == "retry":
             seed = secrets.randbits(30)
+        clean_sample = sample and category == "tops" and not mode
+        if clean_sample:
+            # Keep trousers and hands intact in the mannequin preview without
+            # expanding the live texture atlas to the original photo resolution.
+            person.thumbnail((864, 864))
         data = self.studio.engine.render(person, garment, category, kind, seed,
-                                         photo=bool(mode), short=req.garment.id == "polo")
+                                         photo=bool(mode) or clean_sample, short=short)
         if mode:
             return data, None
         try:
@@ -53,7 +67,7 @@ class LocalRender(TryOnBackend):
         if category == "tops" and metadata is not None and "live" in metadata:
             try:
                 metadata["live"] = live_top(self.studio.engine.pipeline, person, data,
-                                            short=req.garment.id == "polo")
+                                            short=short)
             except Exception as err:
                 print("Live mask unavailable", type(err).__name__, flush=True)
         return data,shape
@@ -107,8 +121,9 @@ def frontend():
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
         "app.js": ("text/javascript", "// " + notice + "\n" + js + "\n".join(
             (APP / name).read_text() for name in ("outline.js", "wear.js", "mannequin.js", "volume.js",
-                                                 "foreground.js", "personal.js", "showroom.js", "mirror.js"))),
-        "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
+                                                 "foreground.js", "personal.js", "product-ui.js", "showroom.js", "mirror.js"))),
+        "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()
+                      + (APP / "product-ui.css").read_text()),
     }
 
 
@@ -143,6 +158,23 @@ def mount(studio):
             response.content_type = mime
             return response
         raise web.HTTPNotFound()
+
+    async def linked(request):
+        if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 8_010_000:
+            raise web.HTTPBadRequest()
+        extras = {}
+        if request.query.get("photo") in ("1", "retry"):
+            extras["photo"] = request.query["photo"]
+        elif request.query.get("live") == "1":
+            extras["live"] = None
+        try:
+            body = await request.json()
+            data, shape = await studio.submit(upstream._backend.process_linked, (body, extras))
+        except (ValueError, binascii.Error, RecursionError) as err:
+            raise web.HTTPUnprocessableEntity() from err
+        extras.pop("photo", None)
+        image = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+        return web.json_response(dict(image=image, fit=shape, **extras))
 
     async def api(request):
         if request.method == "POST":
@@ -187,3 +219,4 @@ def mount(studio):
     studio.app.router.add_get("/api/health", api)
     studio.app.router.add_get("/api/catalog", api)
     studio.app.router.add_post("/api/tryon", api)
+    studio.app.router.add_post("/api/linked", linked)

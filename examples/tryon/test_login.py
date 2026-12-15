@@ -32,11 +32,11 @@ class LoginTests(IsolatedAsyncioTestCase):
         page = await (await self.client.get("/login")).text()
         self.assertIn('autocomplete="current-password"', page)
         self.assertNotIn("call code", page)
-        for path in ("/api/catalog", "/mirror/pose.task", "/looks/person.jpg", "/app.js"):
+        for path in ("/api/catalog", "/mirror/pose.task", "/looks/person.jpg", "/app.js", "/product-ui.js"):
             response = await self.client.get(path)
             self.assertEqual(response.status, 401)
             self.assertIn("no-store", response.headers["Cache-Control"])
-        for path in ("/fit", "/api/tryon"):
+        for path in ("/fit", "/api/tryon", "/api/product", "/api/linked"):
             response = await self.client.post(path, headers=self.headers, json={})
             self.assertEqual(response.status, 401)
 

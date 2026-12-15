@@ -174,7 +174,7 @@ function preparePersonal(image,mask,pose,garment){
   const data=g.getImageData(0,0,w,h);
   const pixels=replacementTexture(data.data,mask,clamp(Math.round(grid.origin.span*.13),6,72));
   return {pixels,grid,w,h,limits:extensionLimits(mask,grid.origin),
-          longSleeves:garment.id==='roadster'||garment.id==='top'};
+          longSleeves:garment.linked?!garment.linked.short:garment.id==='roadster'||garment.id==='top'};
 }
 function matteBox(job,now,pose,w,h){
   if(!job || now-job.time>1100)return null;

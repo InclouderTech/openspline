@@ -153,6 +153,43 @@ function updateInfo(){
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
+async function addLinked(product){
+  if(state.busy || starting)throw Error('Finish the current fitting first.');
+  const id='linked';
+  const r=await post('/api/linked',{product,sample:collection==='men'?'man':'person'});
+  if(r.status===401){signOut();return;}
+  if(r.status===409)throw Error('Another look is rendering. Try again shortly.');
+  if(!r.ok)throw Error('Could not fit this garment. Choose a clear front view and check the photo style.');
+  const data=await r.json();
+  const image=new Image();
+  image.src=data.image;
+  await image.decode();
+  const base=allPieces.find(g=>g.category===product.category && !g.linked);
+  const garment={...base,id,collection,name:product.name,category:product.category,
+    image:product.image,fit:data.fit,linked:product,product:null};
+  const look=buildLook(image,data.fit,garment);
+  if(!look)throw Error('The garment outline was unclear. Choose a front view with the whole item visible.');
+  const btn=document.createElement('button'),thumb=new Image();
+  btn.className='item';btn.type='button';btn.dataset.id=id;
+  btn.title=product.name;btn.setAttribute('aria-label',product.name);
+  thumb.src=product.image;thumb.alt='';btn.append(thumb);
+  btn.onclick=()=>choose(id);
+  $('carousel').querySelector('[data-id="linked"]')?.remove();
+  $('carousel').append(btn);
+  allPieces=[...allPieces.filter(g=>g.id!==id),garment];
+  state.images.set(id,thumb);
+  studioFits.set(id,{image,look});
+  myFits.delete(id);photoFits.delete(id);easeByPiece.delete(id);
+  fittedRenderer?.clear();
+  selectCollection(collection,id);
+}
+$('addProduct').onclick=()=>{
+  if(!state.busy && !starting && !photoTimer)productUI.choose(addLinked,true);
+};
+for(const link of [document.querySelector('.home'),$('studioLink')]){
+  link.onclick=()=>productUI.pass(state.current?.garment.linked);
+}
+
 function selectCollection(value,initial=null){
   if(state.busy || !allPieces.length)return;
   collection=value;
@@ -238,7 +275,7 @@ function draw() {
   const body=framing.mode==='body';
   const top=state.current?.garment.category==='tops';
   const personal=myFits.get(state.current?.garment.id)?.live;
-  liveAdvice=top?topAdvice(latestPose,canvas.width,canvas.height):framing.hint || jointAdvice(latestPose,aspect);
+  liveAdvice=top && frameChoice!=='full'?topAdvice(latestPose,canvas.width,canvas.height):framing.hint || jointAdvice(latestPose,aspect);
   const currentProfile=performance.now()-profileAtMs<600?profile:null;
   const rotated=body && volume && turn?.active && $('followTurns').checked;
   let following=false;
@@ -355,11 +392,15 @@ function frame(now) {
       }
       if(framingPhoto){
         ctx.drawImage(video,0,0,canvas.width,canvas.height);
+        updateShotGuide(now);
         placeMirror();
       }else{
         inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
         readPose(now);
-        draw();gesture(now);tickFps(now);
+        draw();
+        if(!productUI.open())gesture(now);
+        else {direction=0;heldSince=now;}
+        tickFps(now);
       }
     }
     request = requestAnimationFrame(frame);
@@ -395,11 +436,11 @@ function stop(restore=true) {
     surround.clearRect(0,0,32,32);
   }
 }
-$('camera').onclick = () => begin();
+$('camera').onclick = () => playing()?begin():guidedCamera(false);
 $('openFile').onclick = () => $('movie').click();
 $('movie').onchange = e => {
   const file=e.target.files[0]; e.target.value='';
-  if(file) begin(file);
+  if(file){frameChoice='auto';begin(file);}
 };
 async function begin(file,photoMode=false) {
   if(starting) return;
@@ -501,7 +542,7 @@ async function renderSelection(retry) {
   const id=state.current.garment.id;
   if(!playing()) {
     state.busy=true;
-    showResult({image:'/looks/'+id+'-result.jpg'});
+    showResult({image:state.current.garment.linked?studioFits.get(id).image.src:'/looks/'+id+'-result.jpg'});
     return;
   }
   if(photoStill && fittedPhoto() && !retry){savePhoto();return;}
@@ -529,7 +570,9 @@ async function renderSelection(retry) {
       status('Fitting one frame on AWS. You can keep moving.');
     }
     const route=still?(retry?'?photo=retry':'?photo=1'):top?'?live=1':'';
-    const r=await post('/api/tryon'+route,{garment_id:id,person_image:person});
+    const r=garment.linked?
+      await post('/api/linked'+route,{product:garment.linked,person_image:person}):
+      await post('/api/tryon'+route,{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
     if(r.status===401) { signOut(); return; }
     if(r.status===409)throw Error('Another photo is being fitted. Try again shortly.');
@@ -584,7 +627,7 @@ $('clearFit').onclick=()=>{
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
-  if($('orbit').open) return;
+  if($('orbit').open || productUI.open()) return;
   if(e.key==='Escape' && fitTimer){cancelPendingFit();return;}
   if(e.key==='Escape' && stage.classList.contains('inPage')){
     stage.classList.remove('inPage');fullscreenState(false);return;
@@ -631,6 +674,12 @@ async function start() {
   const initial=allPieces.find(g=>g.id===demoPiece) ||
     (launch.get('collection')!=='women' && allPieces.find(g=>g.id==='roadster'));
   selectCollection(initial?.collection||collection,initial?.id);
+  const imported=productUI.receive();
+  if(imported){
+    status('Fitting your item on the sample model…');
+    try{await addLinked(imported);status('');}
+    catch{status('Please add the product link again.');}
+  }
   $('controls').inert=false;
   $('openPhoto').disabled=$('photoStart').disabled=false;
   try{detector=await loadPose();}
