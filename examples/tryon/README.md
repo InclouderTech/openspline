@@ -7,6 +7,8 @@ This example runs independently of the OpenSpline call service. It has two views
 
 Select **Women** or **Men** in either view. This switches the model and available clothes without inferring gender. During playback you can fine-tune **Adjust width** separately for each piece.
 
+On narrow phones, open **Adjust fit** for width, pose guides, turns and gesture controls. With both shoulders and the face visible, **Upper body** gives a close-up preview of a top when the hips are out of frame. It estimates the garment length from the shoulders. If a shoulder goes out of frame, the garment disappears until tracking recovers. For a full-length garment or **Fit to me**, step back until your head and shoes are visible.
+
 **Pose guides** shows the joints used to fit the garment. **Outline tracked** means the mirror has also measured the visible silhouette. **Pose only** uses joint positions when the outline is unreliable. With **3D turns** enabled, the mirror uses shoulder and hip depth to switch to a textured 3D garment as you turn. Turn back toward the camera before requesting a new fit.
 
 **View in 3D** opens a separate garment viewer with the current fit or sample. Drag horizontally to rotate and vertically to tilt, or focus the garment and press the arrow keys. Select **Front**, **Side** or **Back** for preset views. **Zoom** adjusts magnification. Close the viewer to resume live tracking. The 3D controls require WebGL 2. The front-facing mirror can also run without it.

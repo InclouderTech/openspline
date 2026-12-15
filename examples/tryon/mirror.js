@@ -20,9 +20,17 @@ const activeFit=()=>myFits.get(state.current?.garment.id) || studioFits.get(stat
 let cameraSession=0;
 $('controls').prepend($('collections'));
 $('capture').before($('tracker'));
+$('capture').before($('adjust'));
+$('capture').before($('hint'));
 $('capture').before($('fitOptions'));
 $('capture').before($('depthTools'));
 $('capture').after($('personal'));
+function expandControls(open){
+  $('adjust').setAttribute('aria-expanded',String(open));
+  $('adjust').textContent=open?'Done':'Adjust fit';
+  $('controls').classList.toggle('expanded',open);
+}
+$('adjust').onclick=()=>expandControls(!$('controls').classList.contains('expanded'));
 $('ease').oninput=()=>{
   $('widthText').textContent=$('ease').value+'%';
   easeByPiece.set(state.current.garment.id,Number($('ease').value));
@@ -117,21 +125,24 @@ function draw() {
   ctx.drawImage(video,0,0,canvas.width,canvas.height);
   updateAnchors(lastPose);
   const aspect=canvas.width/canvas.height;
-  liveAdvice=jointAdvice(latestPose,aspect);
+  const framing=previewFraming(latestPose,state.current?.garment.category,aspect);
+  const upper=framing.mode==='upper';
+  const body=framing.mode==='body';
+  liveAdvice=framing.hint || jointAdvice(latestPose,aspect);
   const currentProfile=performance.now()-profileAtMs<600?profile:null;
-  const rotated=volume && turn?.active && $('followTurns').checked;
-  if(state.current && (state.smoothed || rotated) && lastPose) {
-    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,turn);
+  const rotated=body && volume && turn?.active && $('followTurns').checked;
+  if(state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
+    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,upper?null:currentProfile,body?turn:null,upper);
   }
   if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
   if(playing()) {
-    tracking = !!state.smoothed && !liveAdvice && (!turn || turn.straight);
+    tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
     if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
     if(!tracking && !liveAdvice)liveAdvice='Keep the whole garment in frame';
-    const trackingText=!lastPose?'Finding body…':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
+    const trackingText=!latestPose?'Finding body…':upper?'Upper body':!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
     if($('trackingMode').textContent!==trackingText){
       $('trackingMode').textContent=trackingText;
-      $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
+      $('trackingMode').dataset.ready=String(!!(body && (currentProfile||rotated)));
     }
     $('hint').textContent=liveAdvice;
     $('hint').classList.toggle('hidden',!liveAdvice);
@@ -141,6 +152,7 @@ function draw() {
 
 function sample() {
   skeleton=null; latched=false; direction=0;
+  expandControls(false);
   $('how').textContent='Start the camera and stand where your head and shoes are visible.';
   $('progress').firstElementChild.style.width='0%';
   canvas.classList.remove('mirror');
@@ -165,13 +177,14 @@ function readPose(now) {
     latestPose=result.landmarks?.[0] || null;
     lastPose=track(latestPose,now);
     const oldTurn=turn;
-    turn=turnEstimate(lastPose,result.worldLandmarks?.[0],canvas.width,canvas.height,oldTurn);
+    const fullTorso=previewFraming(latestPose,state.current?.garment.category,canvas.width/canvas.height).mode==='body';
+    turn=fullTorso?turnEstimate(lastPose,result.worldLandmarks?.[0],canvas.width,canvas.height,oldTurn):null;
     if(turn?.active)turn.projection=oldTurn?.projection;
-    if(!lastPose){profile=null;profileAtMs=-Infinity;}
+    if(!fullTorso){profile=null;profileAtMs=-Infinity;}
     if(profile && turn && !turn.straight && now-profileAtMs<600)profileAtMs=now;
     // Avoid a full-resolution GPU readback on every display frame. Pose
     // coordinates update at video rate, outline proportions at up to 10 Hz.
-    if(maskSupported && latestPose && result.segmentationMasks?.length && now-lastRead>=100) {
+    if(maskSupported && fullTorso && result.segmentationMasks?.length && now-lastRead>=100) {
       lastRead=now;
       try {
         const mask=result.segmentationMasks[0];

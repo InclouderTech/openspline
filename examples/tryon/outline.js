@@ -150,9 +150,57 @@ function profileAt(factors,t) {
   return blend(factors.at(-1),1,clamp((t-1)/.6,0,1));
 }
 
+function inFrame(point,margin=.012) {
+  return point?.visibility>.5 && point.x>margin && point.x<1-margin && point.y>.01 && point.y<.995;
+}
+
+// Keep preview eligibility separate from the stricter full-body photo gate.
+// Never place a garment using a detector's off-screen estimates of the hips.
+function previewFraming(pose,category,aspect) {
+  if(!pose)return {mode:'waiting',hint:'Step into view'};
+  if(![11,12].every(i=>inFrame(pose[i]))){
+    return {mode:'waiting',hint:'Step back until both shoulders are visible'};
+  }
+  const span=(pose[11].x-pose[12].x)*aspect;
+  const height=(pose[23].y+pose[24].y-pose[11].y-pose[12].y)/2;
+  const waist=[23,24].every(i=>inFrame(pose[i])) && height>.05 && height>span*.66;
+  if(waist)return {mode:'body',hint:''};
+  if(category==='tops' && span>.12 && inFrame(pose[0]) &&
+     Math.abs(pose[11].z-pose[12].z)*aspect<span*.95){
+    return {mode:'upper',hint:'Step back to show head and shoes for Fit to me'};
+  }
+  return {mode:'waiting',hint:'Step back to show shoulders and hips'};
+}
+
+// The eye-to-mouth spacing follows distance from the camera. Use it to keep
+// the jaw in front of a raised collar, including when the wearer looks down.
+function faceBounds(pose,w,h) {
+  if(![2,5,9,10].every(i=>inFrame(pose[i])))return null;
+  const midpoint=(i,j)=>[(pose[i].x+pose[j].x)*w/2,(pose[i].y+pose[j].y)*h/2];
+  const eyes=midpoint(2,5),mouth=midpoint(9,10);
+  const spacing=mouth[1]-eyes[1], eyeWidth=dist([pose[2].x*w,pose[2].y*h],[pose[5].x*w,pose[5].y*h]);
+  if(spacing<2 || eyeWidth<2 || spacing>h*.35)return null;
+  const chin=mouth[1]+clamp(spacing*.72,eyeWidth*.46,eyeWidth*.95);
+  return {cx:mouth[0],cy:eyes[1],rx:eyeWidth*1.03,ry:chin-eyes[1],chin};
+}
+
+function upperBodyPoints(points,look,face) {
+  const t=points.map(p=>[...p]), top=mid(t[0],t[3]),span=dist(t[0],t[3]);
+  const rise=face?clamp(face.chin+span*.18-top[1],0,span*.24):0;
+  const base=mid(look.p[0],look.p[3]);
+  for(const side of [0,3]){
+    t[side][1]+=rise;
+    for(let i=side+6;i<side+9;i++){
+      const [x,y]=look.p[i];
+      t[i]=[top[0]+(x-base[0])*span/look.span,top[1]+rise+(y-base[1])*span/look.span];
+    }
+  }
+  return t;
+}
+
 function jointAdvice(pose,aspect,forCapture=false) {
   if(!pose)return 'Step into view';
-  const good=i=>pose[i] && pose[i].visibility>.5 && pose[i].x>.012 && pose[i].x<.988 && pose[i].y>.01 && pose[i].y<.995;
+  const good=i=>inFrame(pose[i]);
   if(![11,12,23,24].every(good))return 'Keep both shoulders and hips visible';
   const span=(pose[11].x-pose[12].x)*aspect;
   const trunk=(pose[23].y+pose[24].y-pose[11].y-pose[12].y)/2;

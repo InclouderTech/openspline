@@ -82,6 +82,39 @@ test('portrait crop tracks a person at the side without cutting off hands or fee
     }
   }
 });
+test('missing hips allow a shoulder preview for a top and block full-length garments and capture',()=>{
+  const p=upright();
+  p[23].y=p[24].y=1.3;
+  assert.equal(api.previewFraming(p,'tops',.5625).mode,'upper');
+  for(const category of ['one-pieces','bottoms']){
+    assert.equal(api.previewFraming(p,category,.5625).mode,'waiting');
+  }
+  assert.ok(api.jointAdvice(p,.5625,true));
+  p[11].visibility=.17;
+  assert.equal(api.previewFraming(p,'tops',.5625).mode,'waiting');
+  assert.equal(api.previewFraming(null,'tops',.5625).mode,'waiting');
+  assert.equal(api.previewFraming(upright(),'tops',.5625).mode,'body');
+});
+test('a cropped polo follows shoulders and chin independently of unreliable hips',()=>{
+  const p=upright();
+  Object.assign(p[2],{x:.58,y:.26}); Object.assign(p[5],{x:.42,y:.26});
+  Object.assign(p[9],{x:.54,y:.31}); Object.assign(p[10],{x:.46,y:.31});
+  p[11].y=p[12].y=.37;
+  p[11].x=.86;p[12].x=.14;
+  const face=api.faceBounds(p,540,960);
+  assert.ok(face.chin>p[9].y*960);
+  const on=vm.runInNewContext('pointsOn',api);
+  const ref={p:on(upright(),200,300),span:60};
+  p[23].y=p[24].y=1.1;
+  const a=api.upperBodyPoints(on(p,540,960),ref,face);
+  p[23].y=4.7;p[24].x=-2;
+  const b=api.upperBodyPoints(on(p,540,960),ref,face);
+  assert.deepEqual(a,b);
+  assert.ok(a[0][1]>=face.chin+.17*540*.72);
+  assert.equal(a[0][0],p[12].x*540);
+  p[2].visibility=.05;
+  assert.equal(api.faceBounds(p,540,960),null);
+});
 test('source calibration uses small corrections and rejects implausible ones',()=>{
   const p=vm.runInNewContext('pointsOn',api)(upright(),200,300);
   const normalized=p.map(([x,y])=>[(x+2)/200,y/300]);

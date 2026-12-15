@@ -89,14 +89,17 @@ function drawSegment(texture,a,b,c,d,wide) {
   ctx.drawImage(texture,0,0);
 }
 
-function wear(look,pose,ease,outline,turn=null) {
+function wear(look,pose,ease,outline,turn=null,upper=false) {
   if(!look || !pose)return;
   const {textures,p,span,bottom,longSleeves}=look;
-  const t=pointsOn(pose,canvas.width,canvas.height);
+  const face=bottom?null:faceBounds(pose,canvas.width,canvas.height);
+  const points=pointsOn(pose,canvas.width,canvas.height);
+  const t=upper?upperBodyPoints(points,look,face):points;
   const shoulders=mid(t[0],t[3]), hips=mid(t[6],t[9]);
   const torso=dist(hips,shoulders);
   if(hips[1]-shoulders[1]<canvas.height*.05)return;
   if(turn && renderTurn(look,pose,t,ease,outline,turn)) {
+    restoreJaw(face);
     restoreHands(pose,turn.span,longSleeves);
     return;
   }
@@ -169,7 +172,18 @@ function wear(look,pose,ease,outline,turn=null) {
   }
   if(!bottom)limbs();
   ctx.restore();
+  restoreJaw(face);
   restoreHands(pose,scale*span,longSleeves);
+}
+
+function restoreJaw(face){
+  if(!face)return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(face.cx,face.cy,face.rx,face.ry,0,0,2*Math.PI);
+  ctx.clip();
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  ctx.restore();
 }
 
 function restoreHands(pose,span,longSleeves){
