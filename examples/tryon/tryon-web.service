@@ -1,0 +1,21 @@
+[Unit]
+Description=Drape fitting room on the Mumbai GPU
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/opt/tryon
+
+[Service]
+Type=simple
+User=tryon
+WorkingDirectory=/opt/tryon
+ExecStartPre=/usr/bin/test -s /opt/tryon/accounts.sqlite3
+ExecStartPre=/usr/bin/test -s /opt/tryon/edge.json
+ExecStart=/bin/bash /opt/tryon/app/run.sh
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=6s
+
+[Install]
+WantedBy=multi-user.target

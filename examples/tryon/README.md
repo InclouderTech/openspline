@@ -62,6 +62,14 @@ The first run prepares seven sample results under `/opt/tryon/looks`. Serve `127
 
 With this file, the app also listens on the VM's private address and requires the configured Host and origin header. Existing loopback links to the app redirect to the AWS sign-in page. Public resources are limited to sign-in, its sample photo and script, session status, sign-out and health checks.
 
+For a persistent AWS installation with the `tryon` service account, create the account database and edge configuration first. Use the following commands from `/opt/tryon` in place of a foreground run.
+
+```sh
+sudo install -m 0644 app/tryon-web.service /etc/systemd/system/tryon-web.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now tryon-web
+```
+
 The photo endpoint accepts still JPEG, PNG and WebP files up to 10 MB and 24 megapixels per image. Camera and video playback stay on the device until a capture is requested. The app processes submitted images in memory. The HTTPS proxy handles the selected snapshot.
 
 ## Optional retail demo
