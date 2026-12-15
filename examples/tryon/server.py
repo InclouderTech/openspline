@@ -185,7 +185,8 @@ class Studio:
         male = data.get("model")=="man" or data.get("preset") in MENS
         person=decode(BytesIO(data["person"]) if "person" in data else ASSETS/("man.png" if male else "person.png"))
         item=decode(BytesIO(data["garment"]) if "garment" in data else reference(data["preset"])[0])
-        return self.engine.render(person,item,data["category"],data["kind"],secrets.randbits(30))
+        return self.engine.render(person,item,data["category"],data["kind"],secrets.randbits(30),
+                                  photo=True, short=data.get("preset") == "polo")
 
     async def fit(self, request):
         if not self.authorized(request):

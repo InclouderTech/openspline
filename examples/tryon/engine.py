@@ -57,14 +57,18 @@ class Fitting:
         torch.cuda.set_per_process_memory_fraction(.24)
         self.pipeline = TryOnPipeline(weights_dir=str(HOME/"weights"),device="cuda")
 
-    def render(self, person, garment, category, source, seed):
+    def render(self, person, garment, category, source, seed, *, photo=False, short=False):
         import torch
         started = time.monotonic()
         try:
             result = self.pipeline(person_image=person, garment_image=garment,
                                    category=category, garment_photo_type=source,
                                    num_samples=1, seed=seed, num_timesteps=30)
-            data = jpeg(result.images[0])
+            image = result.images[0]
+            if photo:
+                from photo_fit import finish_photo
+                image = finish_photo(self.pipeline.hp_model, person, image, category, short)
+            data = jpeg(image)
             print("Render complete", category, round(time.monotonic()-started,2), "s",
                   round(torch.cuda.max_memory_reserved()/2**30,2),"GiB torch peak", flush=True)
             return data

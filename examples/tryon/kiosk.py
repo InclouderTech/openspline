@@ -3,6 +3,7 @@ import base64
 import binascii
 from contextvars import ContextVar
 import os
+import secrets
 import sys
 from io import BytesIO
 
@@ -35,14 +36,20 @@ class LocalRender(TryOnBackend):
         path, kind = reference(req.garment.id)
         garment = decode(path)
         category = SAMPLES[req.garment.id]
-        data = self.studio.engine.render(person, garment, category, kind,
-                                         17 if req.garment.id in {"dress","kurta"} else 42)
+        metadata = fit_result.get()
+        mode = (metadata or {}).get("photo")
+        seed = 17 if req.garment.id in {"dress", "kurta"} else 42
+        if mode == "retry":
+            seed = secrets.randbits(30)
+        data = self.studio.engine.render(person, garment, category, kind, seed,
+                                         photo=bool(mode), short=req.garment.id == "polo")
+        if mode:
+            return data, None
         try:
             shape = describe(self.studio.engine.pipeline,data,category)
         except Exception as err:
             print("No dynamic fitting available", type(err).__name__, flush=True)
             shape = None
-        metadata = fit_result.get()
         if category == "tops" and metadata is not None and "live" in metadata:
             try:
                 metadata["live"] = live_top(self.studio.engine.pipeline, person, data,
@@ -145,7 +152,12 @@ def mount(studio):
                 raise web.HTTPBadRequest()
         # ASGI in-process. Only three explicit routes are reachable from the web.
         transport = httpx.ASGITransport(app=upstream.app)
-        extras = {"live": None} if request.method == "POST" and request.query.get("live") == "1" else {}
+        extras = {}
+        if request.method == "POST":
+            if request.query.get("photo") in ("1", "retry"):
+                extras["photo"] = request.query["photo"]
+            elif request.query.get("live") == "1":
+                extras["live"] = None
         token = fit_result.set(extras)
         try:
             async with httpx.AsyncClient(transport=transport, base_url="http://kiosk") as client:
@@ -154,6 +166,7 @@ def mount(studio):
         finally:
             fit_result.reset(token)
         if request.method=="POST" and r.status_code==200:
+            extras.pop("photo", None)
             return web.json_response({**r.json(), **extras})
         if r.status_code == 422:
             raise web.HTTPBadRequest()

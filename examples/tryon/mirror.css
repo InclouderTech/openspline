@@ -463,6 +463,9 @@ dialog button{flex:1}.error{color:#a32e13}
 #stage.shooting #localShot,#stage.shooting #shutter{padding:11px 17px;font:600 14px system-ui;white-space:nowrap}
 #stage.shooting #localShot:disabled,#stage.frozen #stillTools button:disabled{opacity:.5;cursor:wait}
 #stage.frozen #compare{background:#155146;color:#fff}
+@media(max-width:400px){
+ #stage.frozen #stillTools button{font-size:12px;padding:9px 8px}
+}
 #photoProgress{position:absolute;z-index:4;left:50%;top:15px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:95%;width:max-content;padding:11px 18px;border-radius:22px;background:#113e35f2;color:white;font:500 14px/1.4 system-ui;box-shadow:0 4px 18px #09242019}
 #photoProgress span{width:15px;height:15px;border:2px solid #ffffff50;border-top-color:white;border-radius:50%;animation:photoWait 1s linear infinite}
 @keyframes photoWait{to{transform:rotate(1turn)}}

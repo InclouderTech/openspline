@@ -33,13 +33,14 @@ function stillFixture(fit){
   c.canvas.classList.contains=cls=>cls==='unflipped';
   $('result').classList.contains=()=>true;
   Object.assign(c,{
-    cameraSession:1,document:{hidden:false,createElement:()=>({
-      click(){downloads.push({file:this.download,src:this.href});},removeAttribute(){}
+    cameraSession:1,atob,Blob,URL:{createObjectURL:blob=>blob,revokeObjectURL(){}},
+    setTimeout:fn=>fn(),document:{hidden:false,body:{append(el){el.attached=true;}},createElement:()=>({
+      click(){assert.ok(this.attached);downloads.push({file:this.download,blob:this.href});},remove(){}
     })},ctx:{drawImage(source){rendered.push(source);}},placeMirror(){},latestPose:null,
-    frameToDataURL:s=>s.original,
+    photoUpload:s=>s.original,
     post:async(url,data)=>{
       requests.push({url,data});
-      return {ok:true,status:200,json:async()=>({image:'data:image/jpeg;base64,real-fit',fit})};
+      return {ok:true,status:200,json:async()=>({image:'data:image/jpeg;base64,'+btoa('real-fit'),fit})};
     },
     Image:class {width=576;height=864;async decode(){}},
     status:text=>{if(text)messages.push(text);},
@@ -49,7 +50,7 @@ function stillFixture(fit){
   });
   run(mirror.slice(mirror.indexOf('function draw()'),mirror.indexOf('function sample()')),c);
   run(mirror.slice(mirror.indexOf('async function capture()'),mirror.indexOf("$('review').onclick")),c);
-  const original={width:1920,height:1080,original:'raw shot',toDataURL:()=>'original'};
+  const original={width:1920,height:1080,original:'raw shot',toDataURL:()=>'data:image/jpeg;base64,'+btoa('original')};
   c.showStill(original,false);
   return {c,$,events,original,rendered,requests,downloads,messages};
 }
@@ -61,24 +62,62 @@ test('a GPU still stays visible and saves at native resolution with or without p
     assert.equal($('capture').textContent,'Fit on AWS');
     await c.capture();
     assert.deepEqual(messages,[]);
+    assert.equal(requests[0].url,'/api/tryon?photo=1');
     assert.equal(requests[0].data.person_image,'raw shot');
     assert.equal(requests[0].data.garment_id,'polo');
     const result=rendered.at(-1);
-    assert.equal(result.src,'data:image/jpeg;base64,real-fit');
+    assert.equal(result.src,'data:image/jpeg;base64,'+btoa('real-fit'));
     assert.equal(c.canvas.width,576);
     assert.equal(c.canvas.height,864);
     assert.equal($('capture').textContent,'Save fit');
     assert.equal($('photoProgress').hidden,true);
     c.draw();assert.equal(rendered.at(-1),result);
     await c.capture();
-    assert.deepEqual(downloads,[{file:'drape-polo.jpg',src:result.src}]);
+    assert.equal(downloads[0].file,'drape-polo.jpg');
+    assert.equal(downloads[0].blob.type,'image/jpeg');
+    assert.equal(await downloads[0].blob.text(),'real-fit');
     run('originalPhoto=true;draw()',c);
     assert.equal(rendered.at(-1),original);
     assert.equal($('capture').textContent,'Save original');
-    await c.capture();assert.equal(downloads.at(-1).src,'original');
+    await c.capture();assert.equal(await downloads.at(-1).blob.text(),'original');
     assert.equal(requests.length,1);
   }
 });
+test('regeneration uses the original photo and a failed retry keeps the previous fit',async()=>{
+  const {c,$,requests,rendered,downloads}=stillFixture(null);
+  assert.equal($('retake').textContent,'Change photo');
+  assert.equal($('refitPhoto').hidden,true);
+  await c.capture();
+  assert.equal($('refitPhoto').hidden,false);
+  await c.renderSelection(true);
+  assert.equal(requests[1].url,'/api/tryon?photo=retry');
+  assert.equal(requests[1].data.person_image,'raw shot');
+  assert.equal(downloads.length,0);
+  const fit=rendered.at(-1);
+  c.post=async()=>({status:409,ok:false});
+  await c.renderSelection(true);
+  assert.equal(rendered.at(-1),fit);
+  assert.equal($('capture').textContent,'Save fit');
+  assert.equal($('refitPhoto').disabled,false);
+});
+
+test('photo uploads keep larger source detail within the API request size limit',()=>{
+  const {c}=mock();
+  const still={width:1080,height:1620,toDataURL:()=> 'original-size'};
+  assert.equal(c.photoUpload(still,{}),'original-size');
+  let dims;
+  c.layer=(w,h)=>{
+    dims=[w,h];
+    return {getContext:()=>({drawImage(){}}),toDataURL:()=> 'resized'};
+  };
+  still.width=2160;still.height=1440;
+  assert.equal(c.photoUpload(still,{}),'resized');
+  assert.deepEqual(dims,[1728,1152]);
+  still.width=1300;still.toDataURL=()=> 'x'.repeat(3900001);
+  c.frameToDataURL=()=> 'compact';
+  assert.equal(c.photoUpload(still,{}),'compact');
+});
+
 test('a changed garment cannot reuse a different fit and a retake clears every cached photo',async()=>{
   const {c,rendered,requests,original}=stillFixture(null);
   await c.capture();const polo=rendered.at(-1);

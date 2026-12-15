@@ -494,6 +494,9 @@ async function waitForFit(sessionAtStart,top=false){
 }
 
 async function capture() {
+  return renderSelection(false);
+}
+async function renderSelection(retry) {
   if(state.busy || !state.current || starting || $('capture').disabled) return;
   const id=state.current.garment.id;
   if(!playing()) {
@@ -501,7 +504,7 @@ async function capture() {
     showResult({image:'/looks/'+id+'-result.jpg'});
     return;
   }
-  if(photoStill && fittedPhoto()){savePhoto();return;}
+  if(photoStill && fittedPhoto() && !retry){savePhoto();return;}
   const sessionAtStart=cameraSession;
   const still=photoStill;
   const garment=state.current.garment;
@@ -520,12 +523,13 @@ async function capture() {
     const referencePose=top?topReference(latestPose,canvas.width,canvas.height,crop):null;
     const reference=!still && latestPose?pointsOn(latestPose,canvas.width,canvas.height).map(
       ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]):null;
-    const person=frameToDataURL(sourceFrame(),crop);
+    const person=still?photoUpload(still,crop):frameToDataURL(sourceFrame(),crop);
     if(!still){
       $('capture').textContent='Fitting on GPU…';
       status('Fitting one frame on AWS. You can keep moving.');
     }
-    const r=await post(top?'/api/tryon?live=1':'/api/tryon',{garment_id:id,person_image:person});
+    const route=still?(retry?'?photo=retry':'?photo=1'):top?'?live=1':'';
+    const r=await post('/api/tryon'+route,{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
     if(r.status===401) { signOut(); return; }
     if(r.status===409)throw Error('Another photo is being fitted. Try again shortly.');
@@ -536,8 +540,8 @@ async function capture() {
     await image.decode();
     if(sessionAtStart!==cameraSession)return;
     if(still){
-      // DWPose may not find legs in a head-and-shoulders portrait. Its
-      // optional mesh is only for motion. Never warp a finished photo.
+      // The completed photograph already includes the person's clothing
+      // and original surroundings. It requires no pose reconstruction.
       if(still!==photoStill)return;
       photoFits.set(id,image);
       originalPhoto=false;

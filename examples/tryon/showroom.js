@@ -6,6 +6,18 @@ const sourceFrame=()=>photoStill||video;
 // the tracked textures, which can belong to an earlier frame of live video.
 const photoFits=new Map();
 const fittedPhoto=()=>photoFits.get(state.current?.garment.id);
+function photoUpload(still,crop){
+  // Keep faces and background detail up to the server's image limit.
+  const scale=Math.min(1,1728/Math.max(still.width,still.height));
+  const shot=scale===1?still:layer(Math.round(still.width*scale),Math.round(still.height*scale));
+  if(shot!==still){
+    const c=shot.getContext('2d');
+    c.imageSmoothingQuality='high';
+    c.drawImage(still,0,0,shot.width,shot.height);
+  }
+  const jpeg=shot.toDataURL('image/jpeg',.94);
+  return jpeg.length<3900000?jpeg:frameToDataURL(still,crop);
+}
 function drawPhoto(){
   const fit=fittedPhoto(),showing=!!fit && !originalPhoto;
   const src=showing?fit:photoStill;
@@ -14,6 +26,9 @@ function drawPhoto(){
   }
   ctx.drawImage(src,0,0);
   $('compare').hidden=!fit;
+  $('refitPhoto').hidden=!fit;
+  $('refitPhoto').disabled=state.busy;
+  $('retake').textContent=canvas.classList.contains('unflipped')?'Change photo':'Retake';
   $('compare').textContent=showing?'Show original':'Show fit';
   $('compare').setAttribute('aria-pressed',String(!!fit && originalPhoto));
   $('savePreview').hidden=!!fit;
@@ -24,7 +39,7 @@ function drawPhoto(){
   $('capture').textContent=state.busy?'Fitting…':fit?(showing?'Save fit':'Save original'):'Fit on AWS';
   $('sceneLabel').textContent=showing?'Fitted photo':'Original photo';
   $('liveHint').textContent=showing?'Fitted photo':fit?'Original photo':'';
-  $('note').textContent=fit?'Choose another garment to try a new look':state.busy?'One photo sent':'Fit on AWS sends this photo for fitting';
+  $('note').textContent=state.busy?'One photo sent':fit?'Try again sends the original to AWS for another fit':'Fit on AWS sends this photo for fitting';
   $('hint').classList.add('hidden');
   placement=null;surroundAt=-Infinity;
   placeMirror();
@@ -34,18 +49,29 @@ function savePhoto(){
   const fit=!originalPhoto && fittedPhoto();
   const src=fit || photoStill;
   const a=document.createElement('a');
+  let data;
   // Export native pixels, without any pose layers, UI or display scaling.
   if(canvas.classList.contains('unflipped')){
-    a.href=fit?fit.src:photoStill.toDataURL('image/jpeg',.97);
+    data=fit?fit.src:photoStill.toDataURL('image/jpeg',.97);
   }else{
     const out=layer(src.width,src.height);
     const c=out.getContext('2d');
     c.setTransform(-1,0,0,1,src.width,0);
     c.drawImage(src,0,0);
-    a.href=out.toDataURL('image/jpeg',.97);
+    data=out.toDataURL('image/jpeg',.97);
   }
+  // Use a same-origin blob and a connected link so the browser can start
+  // the download before the temporary URL is released.
+  const binary=atob(data.slice(data.indexOf(',')+1));
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+  a.href=url;
   a.download='drape-'+(fit?state.current.garment.id:'original')+'.jpg';
-  a.click();a.removeAttribute('href');
+  a.hidden=true;
+  document.body.append(a);
+  try{a.click();}
+  finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }
 const modelVisible=()=>!$('displayCase').hidden;
 function setView(mode){
@@ -156,7 +182,12 @@ function setupShowroom(){
     if(framingPhoto){setView('live');placement=null;updateInfo();status('');}
     else {stop();begin();}
   };
-  $('retake').onclick=()=>{if(!state.busy){stop();begin(null,true);}};
+  $('retake').onclick=()=>{
+    if(state.busy || starting)return;
+    if(canvas.classList.contains('unflipped'))$('stillFile').click();
+    else {stop();begin(null,true);}
+  };
+  $('refitPhoto').onclick=()=>{if(photoStill && fittedPhoto())renderSelection(true);};
   $('compare').onclick=()=>{originalPhoto=!originalPhoto;draw();};
   $('savePreview').onclick=savePhoto;
   $('openPhoto').onclick=()=>$('stillFile').click();
@@ -200,7 +231,7 @@ function showStill(shot,mirror){
   updateInfo();status('');draw();flash();
 }
 async function openPhoto(file){
-  if(playing() || starting || state.busy)return;
+  if((playing() && !photoStill) || starting || state.busy)return;
   if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>10485760){
     status('Choose a JPG, PNG or WebP up to 10 MB.');return;
   }
@@ -217,6 +248,6 @@ async function openPhoto(file){
     shot.getContext('2d').drawImage(bitmap,0,0,shot.width,shot.height);
     showStill(shot,false);
   }catch{
-    if(session===cameraSession){stop();status('Choose a readable photo between 200 pixels and 24 megapixels.');}
+    if(session===cameraSession)status('Choose a readable photo between 200 pixels and 24 megapixels.');
   }finally{bitmap?.close();starting=false;}
 }
