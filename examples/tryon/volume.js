@@ -509,7 +509,7 @@ function setupVolume(){
     const proportions=playing() && performance.now()-profileAtMs<600?profile:null;
     fit={look,ease:playing()?Number($('ease').value)/100:1,profile:proportions};
     $('orbitTitle').textContent=look.garment.name;
-    $('orbitSource').textContent=myFits.has(look.garment.id)?'Your fitted garment':proportions?'Your tracked proportions':'Sample garment';
+    $('orbitSource').textContent=myFits.get(look.garment.id)?.look===look?'Your fitted garment':proportions?'Your tracked proportions':'Sample garment';
     panel.showModal();reset(.32);surface.focus();
     $('fps').textContent='';
   };

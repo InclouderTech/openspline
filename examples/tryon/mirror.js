@@ -100,7 +100,10 @@ $('controls').appendChild($('switchTip'));
 
 let allPieces=[], collection=new URLSearchParams(location.search).get('collection')==='men'?'men':'women';
 const studioFits=new Map(), myFits=new Map(), easeByPiece=new Map();
-const activeFit=()=>myFits.get(state.current?.garment.id) || studioFits.get(state.current?.garment.id);
+const activeFit=()=>{
+  const id=state.current?.garment.id;
+  return !photoStill && myFits.get(id)?.look?myFits.get(id):studioFits.get(id);
+};
 let cameraSession=0;
 $('controls').prepend($('collections'));
 $('capture').before($('tracker'));
@@ -136,15 +139,17 @@ function updateInfo(){
   if(stage.classList.contains('focusView')){
     for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
   }
-  $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'Your fit':'Live preview'):modelVisible()?'3D model':'Sample photo';
+  $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'AWS fit':'Live preview'):modelVisible()?'3D model':'Sample photo';
   $('personal').hidden=!!photoStill || !mine || !playing();
   $('tracker').hidden=$('fitOptions').hidden=!!photoStill || !playing();
   $('depthTools').hidden=!volume || !activeFit()?.look;
   $('turnOption').hidden=!!photoStill || !playing();
   if(photoStill)return;
-  $('note').textContent=framingPhoto?'Photo only keeps the picture on this device':playing()?'Fitting sends one photo to AWS · Video stays here':
+  $('note').textContent=framingPhoto?'Photo only keeps the picture on this device':playing()?'Fit sends one frame to AWS · Video stays here':
     modelVisible()?'3D preview · Estimated sides and back':'Sample model · AI photo';
-  if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
+  const top=state.current.garment.category==='tops';
+  if(!state.busy)$('capture').textContent=!playing()?'View AI photo':
+    top?(mine?'Refit on AWS':'Fit live on AWS'):mine?'Refit to me':'Fit to me';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
@@ -231,30 +236,38 @@ function draw() {
   const framing=previewFraming(latestPose,state.current?.garment.category,aspect);
   const upper=framing.mode==='upper';
   const body=framing.mode==='body';
-  liveAdvice=framing.hint || jointAdvice(latestPose,aspect);
+  const top=state.current?.garment.category==='tops';
+  const personal=myFits.get(state.current?.garment.id)?.live;
+  liveAdvice=top?topAdvice(latestPose,canvas.width,canvas.height):framing.hint || jointAdvice(latestPose,aspect);
   const currentProfile=performance.now()-profileAtMs<600?profile:null;
   const rotated=body && volume && turn?.active && $('followTurns').checked;
-  if(!framingPhoto && state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
+  let following=false;
+  if(!framingPhoto && state.current && lastPose && (upper || (body && (top || state.smoothed || rotated)))) {
     requestForeground(latestPose);
-    wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,body?turn:null,upper);
+    const ease=Number($('ease').value)/100;
+    if(personal && !rotated)following=drawPersonal(personal,lastPose,ease);
+    if(!following)wear(activeFit()?.look,lastPose,ease,currentProfile,body?turn:null,upper);
   }
   if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
   placeMirror();
   if(playing()) {
-    tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
+    tracking = (top?(upper||body):body && !!state.smoothed) && !liveAdvice && (!turn || turn.straight);
     if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
     if(!tracking && !liveAdvice)liveAdvice='Keep the whole garment in frame';
-    const trackingText=!latestPose?'Finding body…':upper?(currentProfile?'Upper body · Outline':'Upper body'):!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
+    const trackingText=following?'AWS fit · '+personal.tracking:!latestPose?'Finding body…':upper?(currentProfile?'Upper body · Outline':'Upper body'):!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
     if($('trackingMode').textContent!==trackingText){
       $('trackingMode').textContent=trackingText;
-      $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
+      $('trackingMode').dataset.ready=String(!!(following||currentProfile||rotated));
     }
-    $('hint').textContent=liveAdvice;
-    const cue=framing.mode==='waiting'?framing.hint:framingPhoto?'Frame your whole body':upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
+    const fitting=state.busy && !fitTimer && $('result').classList.contains('hidden');
+    const cue=fitting?'Fitting one frame on AWS…':framing.mode==='waiting'?framing.hint:rotated?'3D turn · estimated':
+      following?['Live · AWS fit',$('fps').textContent].filter(Boolean).join(' · '):
+      top?(liveAdvice||'Ready for a live fit'):tracking?'Ready to fit':'Step back for full-body fitting';
+    $('hint').textContent=following && !fitTimer?'':liveAdvice;
     if($('liveHint').textContent!==cue)$('liveHint').textContent=cue;
-    $('hint').classList.toggle('hidden',!liveAdvice);
+    $('hint').classList.toggle('hidden',!$('hint').textContent);
     if(!state.busy){
-      const title=tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
+      const title=top?(personal?'Refit on AWS':'Fit live on AWS'):tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
       if($('capture').textContent!==title)$('capture').textContent=title;
     }
     $('capture').disabled = state.busy;
@@ -264,7 +277,7 @@ function draw() {
 function sample() {
   skeleton=null; latched=false; direction=0;
   expandControls(false);
-  $('how').textContent='Start the camera and stand where your head and shoes are visible.';
+  $('how').textContent='Keep both shoulders visible for tops or show your full body for an outfit.';
   $('progress').firstElementChild.style.width='0%';
   canvas.classList.remove('mirror','unflipped');
   if(stage.classList.contains('focusView'))focusView(false);
@@ -368,6 +381,7 @@ function stop(restore=true) {
   stage.classList.add('tallSource');
   resetTracking();
   myFits.clear();
+  fittedRenderer?.clear();
   volume?.clear();
   if($('orbit').open)$('orbit').close();
   $('personal').hidden=true;
@@ -443,14 +457,14 @@ function cancelPendingFit(){
   status('');
 }
 $('cancelTimer').onclick=cancelPendingFit;
-function readiness(){
+function readiness(top=false){
   if(!latestPose || performance.now()-lastSeen>400)return 'Step into view';
-  const advice=jointAdvice(latestPose,canvas.width/canvas.height,true);
+  const advice=top?topAdvice(latestPose,canvas.width,canvas.height):jointAdvice(latestPose,canvas.width/canvas.height,true);
   if(advice)return advice;
   if(!tracking || (turn && !turn.straight))return 'Face forward';
   return '';
 }
-async function waitForFit(sessionAtStart){
+async function waitForFit(sessionAtStart,top=false){
   const token={};
   fitTimer=token;
   const start=performance.now();
@@ -463,7 +477,7 @@ async function waitForFit(sessionAtStart){
       if(now-start>45000){
         status('Timer ended. No photo sent.');return false;
       }
-      const advice=readiness();
+      const advice=readiness(top);
       if(advice)steadyAt=null;
       else steadyAt??=now;
       const remaining=steadyAt===null?null:Math.ceil(COUNTDOWN_SECONDS-(now-steadyAt)/1000);
@@ -491,6 +505,7 @@ async function capture() {
   const sessionAtStart=cameraSession;
   const still=photoStill;
   const garment=state.current.garment;
+  const top=!still && garment.category==='tops';
   state.busy=true;
   $('capture').disabled=true;
   $('personal').hidden=true;
@@ -498,18 +513,19 @@ async function capture() {
   $('carousel').inert=true;
   try {
     status('');
-    if(!still && !await waitForFit(sessionAtStart))return;
-    if(sessionAtStart!==cameraSession || !playing() || document.hidden || (!still && readiness()))return;
+    if(!still && !await waitForFit(sessionAtStart,top))return;
+    if(sessionAtStart!==cameraSession || !playing() || document.hidden || (!still && readiness(top)))return;
     if(still)drawPhoto();else flash();
-    const crop=still?{x:0,y:0,w:still.width,h:still.height}:poseCrop(latestPose,canvas.width,canvas.height);
+    const crop=still?{x:0,y:0,w:still.width,h:still.height}:(top?topCrop:poseCrop)(latestPose,canvas.width,canvas.height);
+    const referencePose=top?topReference(latestPose,canvas.width,canvas.height,crop):null;
     const reference=!still && latestPose?pointsOn(latestPose,canvas.width,canvas.height).map(
       ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]):null;
     const person=frameToDataURL(sourceFrame(),crop);
     if(!still){
       $('capture').textContent='Fitting on GPU…';
-      status('Fitting one frame. You can keep moving.');
+      status('Fitting one frame on AWS. You can keep moving.');
     }
-    const r=await post('/api/tryon',{garment_id:id,person_image:person});
+    const r=await post(top?'/api/tryon?live=1':'/api/tryon',{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
     if(r.status===401) { signOut(); return; }
     if(r.status===409)throw Error('Another photo is being fitted. Try again shortly.');
@@ -527,15 +543,17 @@ async function capture() {
       originalPhoto=false;
       status('');return;
     }
+    const live=top?preparePersonal(image,data.live,referencePose,garment):null;
     const look=buildLook(image,data.fit,garment,reference);
-    if(!look) {
+    if(!look && !live) {
       status('Could not track this pose. Face forward with arms apart and retry.');
       showResult({image:data.image});
     } else {
-      myFits.set(id,{look,image});
+      myFits.set(id,{look,image,live});
       easeByPiece.delete(id);
-      status('Your fit is ready.');
-      setTimeout(()=>{if($('status').textContent==='Your fit is ready.')status('');},2400);
+      const done=live?'AWS fit ready · Move naturally':'Your fit is ready.';
+      status(done);
+      setTimeout(()=>{if($('status').textContent===done)status('');},2400);
     }
   } catch(err) {
     if(sessionAtStart===cameraSession) status(err.message || 'Could not render this look.');
@@ -554,6 +572,7 @@ $('review').onclick=()=>{
   if(fit && !state.busy) { state.busy=true; showResult({image:fit.image.src}); }
 };
 $('clearFit').onclick=()=>{
+  fittedRenderer?.clear();
   volume?.clear();
   myFits.delete(state.current.garment.id);easeByPiece.delete(state.current.garment.id);updateInfo();
   if(photoStill)draw();

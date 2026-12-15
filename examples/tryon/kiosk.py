@@ -9,7 +9,7 @@ from io import BytesIO
 from aiohttp import web
 import httpx
 from engine import APP, HOME, SAMPLES, LOOKS, MENS, decode, reference
-from fitted import describe
+from fitted import describe, live_top
 
 MIRROR = HOME / "mirror"
 ROOM = MIRROR / "room"
@@ -42,6 +42,13 @@ class LocalRender(TryOnBackend):
         except Exception as err:
             print("No dynamic fitting available", type(err).__name__, flush=True)
             shape = None
+        metadata = fit_result.get()
+        if category == "tops" and metadata is not None and "live" in metadata:
+            try:
+                metadata["live"] = live_top(self.studio.engine.pipeline, person, data,
+                                            short=req.garment.id == "polo")
+            except Exception as err:
+                print("Live mask unavailable", type(err).__name__, flush=True)
         return data,shape
 
     async def run(self, req):
@@ -93,7 +100,7 @@ def frontend():
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
         "app.js": ("text/javascript", "// " + notice + "\n" + js + "\n".join(
             (APP / name).read_text() for name in ("outline.js", "wear.js", "mannequin.js", "volume.js",
-                                                 "foreground.js", "showroom.js", "mirror.js"))),
+                                                 "foreground.js", "personal.js", "showroom.js", "mirror.js"))),
         "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
     }
 
@@ -138,7 +145,7 @@ def mount(studio):
                 raise web.HTTPBadRequest()
         # ASGI in-process. Only three explicit routes are reachable from the web.
         transport = httpx.ASGITransport(app=upstream.app)
-        extras = {}
+        extras = {"live": None} if request.method == "POST" and request.query.get("live") == "1" else {}
         token = fit_result.set(extras)
         try:
             async with httpx.AsyncClient(transport=transport, base_url="http://kiosk") as client:

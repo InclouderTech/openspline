@@ -266,16 +266,18 @@ function observedCuff(a,b,span){
     return u<0||u>=width||v<0||v>=height?0:labels[v*width+u];
   });
 }
-function restoreForeground(pose,face,span,longSleeves){
+function restoreForeground(pose,face,span,longSleeves,personal=false){
   const w=canvas.width,h=canvas.height,time=performance.now();
   const job=fresh && (photoStill || time-fresh.time<1400)?fresh:null;
   const device=directPhone || trackedPhone(phone,pose,w,h,photoStill && phone?phone.time:time);
   const mode=device?'Phone in front':job?(job.devices?'Face, hands & phone':'Face & hands'):
     !foregroundWorker?'Basic layering':!foregroundReady?'Loading layers…':fresh?'Layers delayed':'Starting layers…';
   if($('layersMode').textContent!==mode)$('layersMode').textContent=mode;
-  restoreJaw(face);
+  // A coarse face ellipse includes pieces of a raised collar. Use the
+  // actual face mask when available on a personalized frame.
+  if(!personal || !job)restoreJaw(face);
   const zones=handZones(pose,w,h,span,longSleeves);
-  restoreArms(zones,longSleeves);
+  if(!personal || !job)restoreArms(zones,longSleeves);
   if(currentPixels && (job || zones.length)){
     const {w:width,h:height,crop}=currentPixels;
     if(!matte || matte.width!==width || matte.height!==height)matte=layer(width,height);

@@ -71,6 +71,13 @@ test('the fit timer waits for full body visibility and restarts after a dropout'
   assert.ok(now()>=6900);
   assert.equal(elements.timerBar.hidden,true);
 });
+test('the live top timer accepts shoulders alone and restarts if hands enter the frame',async()=>{
+  const {c,now}=timer((ctx,ms)=>{ctx.raised=ms>1500 && ms<3200;});
+  c.jointAdvice=()=>{throw Error('A top must not require full-body joints');};
+  c.topAdvice=()=>c.raised?'Lower your hands':'';
+  assert.equal(await c.waitForFit(1,true),true);
+  assert.ok(now()>=6200);
+});
 test('cancel, hidden tab, new video, timeout or stale frames cannot authorize capture',async()=>{
   for(const mode of ['cancel','hidden','replace','timeout','stale']){
     const {c,elements}=timer((ctx,ms,els)=>{
