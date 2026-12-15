@@ -177,7 +177,11 @@ window.addEventListener('pagehide',stopCamera);
 fetch('/session').then(r=>r.json()).then(s=>signed(s.signedIn)).catch(()=>signed(false));
 $('women').onclick=()=>{male=false;usePiece('dress');};
 $('men').onclick=()=>{male=true;usePiece('kurta');};
+const requestedPiece=new URLSearchParams(location.search).get('demo');
 if(male)item='kurta';
+if(requestedPiece &&
+   [...document.querySelectorAll('.piece')].some(el=>el.dataset.key===requestedPiece) &&
+   requestedPiece!=='roadster' && male===['kurta','polo'].includes(requestedPiece))item=requestedPiece;
 refresh();
 fetch('/api/catalog').then(r=>r.json()).then(items=>{
  const g=items.find(p=>p.id==='roadster' && p.product);

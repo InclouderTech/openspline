@@ -16,16 +16,19 @@ const demoPiece=launch.get('demo');
 $('timerBar').before(canvas);
 $('controls').prepend($('sceneLabel'));
 function placeMirror(now=performance.now()){
-  const vw=picture.clientWidth,vh=picture.clientHeight;
+  const vw=picture.clientWidth;
+  const tools=photoStill?$('stillTools'):framingPhoto?$('snapTools'):null;
+  const vh=picture.clientHeight-(tools?tools.offsetHeight+23:0);
   const w=canvas.width,h=canvas.height;
   if(!vw || !vh || !w || !h)return;
   const live=canvas.classList.contains('mirror');
+  const flip=live && !canvas.classList.contains('unflipped');
   const bounds=live?subjectBounds(lastPose,w,h):null;
   const rect=mirrorPlacement(w,h,vw,vh,bounds,placement);
   placement=rect;
-  const x=live?vw-rect.left:rect.left;
+  const x=flip?vw-rect.left:rect.left;
   const s=rect.scale;
-  canvas.style.transform='translate3d('+x.toFixed(2)+'px,'+rect.top.toFixed(2)+'px,0) scale('+(live?-s:s)+','+s+')';
+  canvas.style.transform='translate3d('+x.toFixed(2)+'px,'+rect.top.toFixed(2)+'px,0) scale('+(flip?-s:s)+','+s+')';
   if(!live || now-surroundAt>180){
     // Continue the scene's colors into unused space without displaying
     // duplicate faces. Sample narrow strips at the edges at low resolution.
@@ -33,7 +36,7 @@ function placeMirror(now=performance.now()){
     const sw=src.width, sh=src.height;
     if(sw>1 && sh>1){
       for(let i=0;i<2;i++){
-        const right=live?!i:i;
+        const right=flip?!i:i;
         surround.drawImage(src,right?sw*.967:0,0,sw*.033,sh,i*16,0,16,32);
       }
       surroundAt=now;
@@ -81,7 +84,7 @@ $('expandView').onclick=async()=>{
 };
 let touchStart;
 picture.addEventListener('pointerdown',e=>{
-  if(e.isPrimary && !e.target.closest('button'))touchStart=[e.clientX,e.clientY,e.pointerId];
+  if(playing() && e.isPrimary && !e.target.closest('button,label'))touchStart=[e.clientX,e.clientY,e.pointerId];
 });
 picture.addEventListener('pointerup',e=>{
   if(!touchStart || e.pointerId!==touchStart[2])return;
@@ -92,7 +95,7 @@ picture.addEventListener('pointerup',e=>{
 picture.addEventListener('pointercancel',()=>{touchStart=null;});
 const inputFrame=layer(1,1), inputContext=inputFrame.getContext('2d',{alpha:false});
 const detectorInputLimit=704;
-const playing = () => Boolean(stream || fileURL);
+const playing = () => Boolean(stream || fileURL || photoStill);
 $('controls').appendChild($('switchTip'));
 
 let allPieces=[], collection=new URLSearchParams(location.search).get('collection')==='men'?'men':'women';
@@ -115,12 +118,15 @@ $('adjust').onclick=()=>expandControls(!$('controls').classList.contains('expand
 $('ease').oninput=()=>{
   $('widthText').textContent=$('ease').value+'%';
   easeByPiece.set(state.current.garment.id,Number($('ease').value));
+  if(photoStill)draw();
 };
+$('showJoints').onchange=$('followTurns').onchange=()=>{if(photoStill)draw();};
 function updateInfo(){
   if(!state.current)return;
   const mine=myFits.has(state.current.garment.id);
   const product=state.current.garment.product;
-  document.querySelector('.home').href=product?'/?collection=men&demo=roadster':collection==='men'?'/?collection=men':'/';
+  document.querySelector('.home').href='/?mode=photo&collection='+collection+'&demo='+encodeURIComponent(state.current.garment.id);
+  $('studioLink').href=document.querySelector('.home').href;
   $('productLink').hidden=!product;
   if(product){
     $('productLink').href=product.url;
@@ -130,14 +136,15 @@ function updateInfo(){
   if(stage.classList.contains('focusView')){
     for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
   }
-  $('sceneLabel').textContent=playing()?(mine?'Your fit':'Live preview'):'Sample look';
+  $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'Your fit':'Live preview'):modelVisible()?'3D model':'Sample photo';
   $('personal').hidden=!mine || !playing();
   $('tracker').hidden=!playing();
   $('fitOptions').hidden=!playing();
   $('depthTools').hidden=!volume || !activeFit()?.look;
   $('turnOption').hidden=!playing();
-  $('note').textContent=playing()?'Fitting sends one photo to AWS · Video stays here':'Sample model · AI photo';
-  if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
+  $('note').textContent=photoStill?'Only AI fitting sends this photo to AWS':playing()?'Fitting sends one photo to AWS · Video stays here':
+    modelVisible()?'3D preview · Estimated sides and back':'Sample model · AI photo';
+  if(!state.busy)$('capture').textContent=photoStill?'AI fit on photo':playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
@@ -160,6 +167,7 @@ function choose(id) {
   if(state.busy) return;
   volume?.clear();
   selectGarment(id);
+  originalPhoto=false;
   state.smoothed = null;
   document.querySelectorAll('.item').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.id===id)));
   updateInfo();
@@ -215,20 +223,24 @@ function track(pose,now) {
 
 // Draw a fitted garment using the same pose data that drives gesture controls.
 function draw() {
-  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  ctx.drawImage(sourceFrame(),0,0,canvas.width,canvas.height);
   updateAnchors(lastPose);
   const aspect=canvas.width/canvas.height;
   const framing=previewFraming(latestPose,state.current?.garment.category,aspect);
   const upper=framing.mode==='upper';
   const body=framing.mode==='body';
   liveAdvice=framing.hint || jointAdvice(latestPose,aspect);
-  const currentProfile=performance.now()-profileAtMs<600?profile:null;
+  const currentProfile=photoStill || performance.now()-profileAtMs<600?profile:null;
   const rotated=body && volume && turn?.active && $('followTurns').checked;
-  if(state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
-    requestForeground(latestPose);
+  if(!framingPhoto && !originalPhoto && state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
+    if(!photoStill || (!fresh && !flight))requestForeground(latestPose);
     wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,body?turn:null,upper);
   }
-  if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
+  if(lastPose && !originalPhoto && $('showJoints').checked)skeletonGuide(lastPose);
+  if(photoStill){
+    $('compare').textContent=originalPhoto?'Show outfit':'Original';
+    $('compare').setAttribute('aria-pressed',String(originalPhoto));
+  }
   placeMirror();
   if(playing()) {
     tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
@@ -240,11 +252,11 @@ function draw() {
       $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
     }
     $('hint').textContent=liveAdvice;
-    const cue=framing.mode==='waiting'?framing.hint:upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
+    const cue=framing.mode==='waiting'?framing.hint:framingPhoto?'Frame your whole body':photoStill?'Photo preview':upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
     if($('liveHint').textContent!==cue)$('liveHint').textContent=cue;
     $('hint').classList.toggle('hidden',!liveAdvice);
     if(!state.busy){
-      const title=tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
+      const title=photoStill?'AI fit on photo':tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
       if($('capture').textContent!==title)$('capture').textContent=title;
     }
     $('capture').disabled = state.busy;
@@ -256,7 +268,10 @@ function sample() {
   expandControls(false);
   $('how').textContent='Start the camera and stand where your head and shoes are visible.';
   $('progress').firstElementChild.style.width='0%';
-  canvas.classList.remove('mirror');
+  canvas.classList.remove('mirror','unflipped');
+  if(stage.classList.contains('focusView'))focusView(false);
+  present(true);
+  showModel();
   canvas.width = 600; canvas.height = 900;
   const still=studioFits.get(state.current?.garment.id)?.image;
   if(still)ctx.drawImage(still,0,0,600,900);
@@ -310,9 +325,9 @@ function readPose(now) {
 }
 
 function resizeVideo(){
-  canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  canvas.width=photoStill?.width||video.videoWidth;canvas.height=photoStill?.height||video.videoHeight;
   placement=null;surroundAt=-Infinity;
-  stage.classList.toggle('tallSource',canvas.height>canvas.width);
+  stage.classList.toggle('tallSource',!framingPhoto && canvas.height>canvas.width);
   resetTracking();
   const scale=Math.min(1,detectorInputLimit/Math.max(1,canvas.width,canvas.height));
   inputFrame.width=Math.max(1,Math.round(canvas.width*scale));
@@ -320,7 +335,7 @@ function resizeVideo(){
 }
 
 function frame(now) {
-  if(!playing()) return;
+  if(!playing() || photoStill) return;
   try {
     if(!$('orbit').open && video.currentTime!==state.lastVideoTime && video.readyState>=2) {
       state.lastVideoTime = video.currentTime;
@@ -329,7 +344,7 @@ function frame(now) {
       }
       inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
       readPose(now);
-      draw(); gesture(now); tickFps(now);
+      draw(); if(!framingPhoto)gesture(now); tickFps(now);
     }
     request = requestAnimationFrame(frame);
   } catch(err) {
@@ -341,6 +356,9 @@ function frame(now) {
 
 function stop(restore=true) {
   cameraSession++;
+  cancelShutter();
+  if(photoStill){photoStill.width=photoStill.height=1;photoStill=null;}
+  inputFrame.width=inputFrame.height=1;
   cancelPendingFit();
   stage.classList.add('tallSource');
   resetTracking();
@@ -350,13 +368,14 @@ function stop(restore=true) {
   $('personal').hidden=true;
   $('result-img').removeAttribute('src'); $('download').removeAttribute('href');
   if($('sign').open)$('sign').close();
-  cancelAnimationFrame(request);
-  stream?.getTracks().forEach(t=>t.stop()); stream = null;
-  if(fileURL) { video.pause(); video.removeAttribute('src'); URL.revokeObjectURL(fileURL); fileURL=null; }
-  video.srcObject = null; state.lastVideoTime = -1; tracking = false;
+  closeSource();tracking=false;
   $('openFile').disabled=false;
   $('camera').textContent = 'Start camera';
-  if(restore && state.current) sample();
+  if(restore && state.current)sample();
+  else if(!restore){
+    canvas.width=canvas.height=1;
+    surround.clearRect(0,0,32,32);
+  }
 }
 $('camera').onclick = () => begin();
 $('openFile').onclick = () => $('movie').click();
@@ -364,12 +383,14 @@ $('movie').onchange = e => {
   const file=e.target.files[0]; e.target.value='';
   if(file) begin(file);
 };
-async function begin(file) {
+async function begin(file,photoMode=false) {
   if(starting) return;
   if(playing()) { stop(); status(''); return; }
   if(state.busy) return;
   if(!detector) { status('Body tracking is loading. If it fails, open Photo studio.'); return; }
   starting = true;
+  const sessionAtStart=cameraSession;
+  status(file?'Opening video…':'Waiting for camera access…');
   $('openFile').disabled = $('camera').disabled = $('capture').disabled = true;
   try {
     if(file) {
@@ -380,11 +401,12 @@ async function begin(file) {
       });
       video.srcObject = stream;
     }
+    if(sessionAtStart!==cameraSession || document.hidden){stop();return;}
     await video.play();
-    if(!playing() || document.hidden) { stop(); return; }
+    if(sessionAtStart!==cameraSession || !playing() || document.hidden) { stop(); return; }
     if(stream) stream.getVideoTracks()[0].onended = () => stop();
     canvas.classList.add('mirror');
-    $('camera').textContent = file?'Stop video':'Stop camera';
+    setView(photoMode?'shoot':'live');
     updateInfo();
     status(''); fpsFrames=0; fpsStart=performance.now();
     resizeVideo();
@@ -395,7 +417,8 @@ async function begin(file) {
   } finally { starting=false; $('camera').disabled=false; }
 };
 window.addEventListener('pagehide',()=>stop(false));
-document.addEventListener('visibilitychange',()=>{if(document.hidden && playing()) stop();});
+window.addEventListener('pageshow',e=>{if(e.persisted && state.current)sample();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden && (playing()||starting)) stop();});
 
 function session(active) { signed=active; $('logout').hidden=!active; }
 $('logout').onclick = async () => {
@@ -488,15 +511,15 @@ async function capture() {
   $('carousel').inert=true;
   try {
     status('');
-    if(!await waitForFit(sessionAtStart))return;
-    if(sessionAtStart!==cameraSession || !playing() || document.hidden || readiness())return;
+    if(!photoStill && !await waitForFit(sessionAtStart))return;
+    if(sessionAtStart!==cameraSession || !playing() || document.hidden || (!photoStill && readiness()))return;
     status(''); flash();
-    const crop=poseCrop(latestPose,canvas.width,canvas.height);
-    const reference=pointsOn(latestPose,canvas.width,canvas.height).map(
-      ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]);
-    const person=frameToDataURL(video,crop);
+    const crop=photoStill?{x:0,y:0,w:canvas.width,h:canvas.height}:poseCrop(latestPose,canvas.width,canvas.height);
+    const reference=latestPose?pointsOn(latestPose,canvas.width,canvas.height).map(
+      ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]):null;
+    const person=frameToDataURL(sourceFrame(),crop);
     $('capture').textContent='Fitting on GPU…';
-    status('Fitting one frame. You can keep moving.');
+    status(photoStill?'Fitting your photo on AWS…':'Fitting one frame. You can keep moving.');
     const r=await post('/api/tryon',{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
     if(r.status===401) { session(false); throw Error('Session expired. Select Fit to me to sign in again.'); }
@@ -506,6 +529,13 @@ async function capture() {
     image.src=data.image;
     await image.decode();
     if(sessionAtStart!==cameraSession)return;
+    if(photoStill){
+      if(data.fit){
+        myFits.set(id,{look:buildLook(image,data.fit,garment,reference),image});
+        originalPhoto=false;draw();
+      }
+      status('');showResult({image:data.image});return;
+    }
     const look=buildLook(image,data.fit,garment,reference);
     if(!look) {
       status('Could not track this pose. Face forward with arms apart and retry.');
@@ -534,6 +564,7 @@ $('review').onclick=()=>{
 $('clearFit').onclick=()=>{
   volume?.clear();
   myFits.delete(state.current.garment.id);easeByPiece.delete(state.current.garment.id);updateInfo();
+  if(photoStill)draw();
 };
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
@@ -543,6 +574,7 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Escape' && stage.classList.contains('inPage')){
     stage.classList.remove('inPage');fullscreenState(false);return;
   }
+  if(framingPhoto && e.key===' ' && e.target===document.body){e.preventDefault();$('shutter').click();return;}
   if(state.busy) {
     if(e.key==='Escape' && !$('result').classList.contains('hidden')) $('close').click();
     return;
@@ -552,14 +584,15 @@ window.addEventListener('keydown',e=>{
     const i=state.garments.indexOf(state.current.garment);
     choose(state.garments[(i+(e.key==='ArrowRight'?1:-1)+state.garments.length)%state.garments.length].id);
   }
-  if((e.key===' '||e.key==='Enter') && e.target===document.body) { e.preventDefault(); capture(); }
+  if(!framingPhoto && (e.key===' '||e.key==='Enter') && e.target===document.body) { e.preventDefault(); capture(); }
 });
 
 async function start() {
+  setupShowroom();
   $('camera').disabled=true;
   $('controls').inert=true;
   stage.classList.add('tallSource');
-  present(launch.has('demo'));
+  present(true);
   fetch('/session').then(r=>r.json()).then(s=>session(s.signedIn)).catch(()=>session(false));
   await loadCatalog();
   allPieces=state.garments;
@@ -581,13 +614,14 @@ async function start() {
     }
   }));
   setupVolume();
-  const initial=allPieces.find(g=>g.id===demoPiece);
-  selectCollection(initial?.collection||collection,demoPiece);
+  const initial=allPieces.find(g=>g.id===demoPiece) ||
+    (launch.get('collection')!=='women' && allPieces.find(g=>g.id==='roadster'));
+  selectCollection(initial?.collection||collection,initial?.id);
   $('controls').inert=false;
   detector=await loadPose();
   startForeground();
   status('');
-  $('openFile').disabled=$('camera').disabled=false;
+  for(const id of ['openFile','openPhoto','photoStart','videoStart','camera'])$(id).disabled=false;
 }
 start().catch(err=>{
   console.error(err);

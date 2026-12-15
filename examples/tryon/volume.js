@@ -139,7 +139,11 @@ function garmentShape(look,atlas){
   // A hand in front of the skirt is a hole in the source mask, never a
   // change in the cut. Bridge that region between waist and lower skirt.
   const waist=radiusAt(.77), hem=radiusAt(end-.21);
+  const shirtHem=shirt?clamp(median([.11,.15,.20].map(d=>radiusAt(end-d))),.433,.49):null;
   const drapeAt=y=>{
+    // The last few mask rows contain the ends of sleeves flanking the
+    // curved shirt hem. Infer the hem from complete rows above that gap.
+    if(shirt && y>end-.115)return shirtHem;
     if(!dress || y<.77)return radiusAt(y);
     const f=clamp((y-.77)/(end-.98),0,1);
     const free=blend(waist,Math.max(waist+.12,hem),Math.pow(f,.83));
@@ -166,7 +170,7 @@ function garmentShape(look,atlas){
   const parts=[0,1].map(side=>{
     const i=(bottom?6:0)+3*side, sign=side?1:-1;
     const a=joints[i],b=joints[i+1],c=joints[i+2];
-    const start=bottom ? .57:-.134;
+    const start=bottom ? .57:-.101;
     const last=bottom?c[1]-.07:longSleeves?c[1]+.016:b[1]*.87;
     // Measure the end of the sleeve beyond the torso, avoiding the skirt.
     const hits=rows.filter(({xs,y})=>y>0 && y<last+.17 && xs.filter(v=>{
@@ -196,7 +200,7 @@ function garmentShape(look,atlas){
     }
     return rings;
   });
-  return {panel,parts,joints,ref,shirt,dress,bottom,x0,y0,s,w:atlas.w,h:atlas.h};
+  return {panel,parts,joints,ref,shirt,dress,bottom,id:garment.id,x0,y0,s,w:atlas.w,h:atlas.h};
 }
 
 // Build indexed rings once. During playback update just their center, basis
@@ -220,6 +224,12 @@ function garmentMesh(shape){
           sx=2*Math.abs(x)-1;
           sx=Math.abs(sx)*.52+.27;
           v=Math.max(.08,sy);
+          // The right half of the Roadster front contains the chest logo.
+          // Reuse its unprinted lower panel for the estimated reverse.
+          if(shape.id==='roadster'){
+            sx=x*.78;
+            v=.49+.46*clamp(sy+.19,0,1.32);
+          }
         }
         const u=(x0+s*(row.x+sx*row.radius*(torso || bottom ? .955:.82)))/w;
         const uvY=(y0+s*v)/h;
@@ -344,6 +354,16 @@ function createClothRenderer(){
       vec3 N=normalize(n);
       float lambert=max(dot(N,normalize(vec3(-.47,-.42,1.))),0.);
       float rim=pow(max(0.,1.-abs(N.z)),3.);
+      if(uv.x<0.){
+        vec3 base=uv.x> -1.5 ? vec3(.88,.818,.728):
+                  uv.x> -2.5 ? vec3(.19,.218,.262):
+                  uv.x> -3.5 ? vec3(.18,.128,.10):vec3(.94,.917,.857);
+        float day=dot(N,normalize(vec3(-.67,-.69,.48)));
+        float matte=.70+.30*day+.11*max(day,0.)+.105*rim;
+        float sheen=.046*pow(max(0.,dot(N,normalize(vec3(-.5,-.4,.84)))),12.);
+        color=vec4(base*matte+sheen,1.);
+        return;
+      }
       float shade=.69+.39*lambert+.10*rim;
       if(N.z<-.03)shade*=.46;
       color=vec4(texture(cloth,uv).rgb*shade,1.);
@@ -361,11 +381,11 @@ function createClothRenderer(){
   gl.bindTexture(gl.TEXTURE_2D,texture);
   for(const name of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,name,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-  let current=null,mesh,shape;
+  let current=null,mesh,shape,figure;
   function bind(look){
     if(look===current)return;
     const atlas=clothAtlas(look);
-    shape=garmentShape(look,atlas); mesh=garmentMesh(shape);
+    shape=garmentShape(look,atlas); mesh=garmentMesh(shape);figure=null;
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,atlas.w,atlas.h,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas.pixels);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -375,7 +395,7 @@ function createClothRenderer(){
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.bufferData(gl.ARRAY_BUFFER,0,gl.DYNAMIC_DRAW);
-    current=shape=mesh=null;
+    current=shape=mesh=figure=null;
   }
   function paint(target,look,ease,profile,live,view){
     if(gl.isContextLost())throw Error('3D context lost');
@@ -395,14 +415,32 @@ function createClothRenderer(){
     // garment, including both long sleeves and the longer trouser leg.
     const end=Math.max(panel.at(-1).y,...shape.parts.map(rows=>rows.at(-1).y));
     const top=panel[0].y;
-    const scale=live?live.span:Math.min(w/2.42,h/(end-top+.52))*view.zoom;
+    const full=view?.figure;
+    if(full && !figure)figure=displayFigure(shape);
+    const scale=live?live.span:full?Math.min(w/2.27,h/(figure.floor-figure.top+.51))*view.zoom:
+      Math.min(w/2.42,h/(end-top+.52))*view.zoom;
     gl.uniform4f(uniforms[0],live?2*live.x/w-1:0,live?1-2*live.y/h:0,scale*2/w,-scale*2/h);
     const yaw=view?.yaw||0,pitch=view?.pitch||0;
     gl.uniform4f(uniforms[1],Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
-    gl.uniform2f(uniforms[2],live?0:(end+top)*.5,live?0:.105);
+    gl.uniform2f(uniforms[2],live?0:full?(figure.top+figure.floor)*.5:(end+top)*.5,live?0:full ? .032:.105);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_SHORT,0);
+    if(full){
+      gl.bufferData(gl.ARRAY_BUFFER,figure.data,gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,figure.indices,gl.DYNAMIC_DRAW);
+      gl.drawElements(gl.TRIANGLES,figure.indices.length,gl.UNSIGNED_SHORT,0);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+    }
     if(!live)target.clearRect(0,0,w,h);
+    if(full){
+      target.save();
+      target.translate(w*.5,h*.5+(figure.floor-figure.top)*.5*scale);
+      target.scale(scale,scale*.13);
+      const shadow=target.createRadialGradient(0,0,0,0,0,1.21);
+      shadow.addColorStop(0,'#3625154f');shadow.addColorStop(1,'#36251500');
+      target.fillStyle=shadow;target.fillRect(-1.3,-1.3,2.6,2.6);
+      target.restore();
+    }
     target.drawImage(surface,0,0);
   }
   return {paint,clear};

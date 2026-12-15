@@ -1,5 +1,6 @@
 <header>
- <a href="/" class="home">← Photo studio</a>
+ <a href="/?mode=photo" class="home">← Photo studio</a>
+ <div class="wordmark"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16"/><path d="M13 11a3 3 0 1 1 4 3v2l10 6H5l12-6"/></svg>Drape</div>
  <h1>Live mirror</h1>
  <div class="sources">
   <button id="present" type="button" aria-pressed="false">Demo mode</button>
@@ -9,12 +10,32 @@
    </svg>
   </button>
   <button id="openFile" disabled>Open video</button>
+  <button id="openPhoto" disabled>Open photo</button>
+  <input type="file" id="stillFile" accept="image/jpeg,image/png,image/webp" hidden>
+  <button id="freeze" hidden>Take photo</button>
+  <button id="resumeLive" hidden>Live video</button>
   <input type="file" id="movie" accept="video/*" hidden>
   <button id="camera" class="btn">Start camera</button>
  </div>
 </header>
 <div id="picture">
  <canvas id="surround" width="32" height="32" aria-hidden="true"></canvas>
+ <div id="displayCase" hidden>
+   <canvas id="figure" tabindex="0" aria-label="3D model. Drag to rotate or use left and right arrows"></canvas>
+   <div class="rotateBar" role="group" aria-label="Model angle">
+     <button data-yaw="0">Front</button><button data-yaw="90">Side</button><button data-yaw="180">Back</button>
+   </div>
+   <span class="rotateTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6C-2 8-1 16 12 16S26 8 17 6m-4 6 4 4-4 4"/></svg>Drag to rotate</span>
+ </div>
+ <div id="snapTools" hidden>
+   <button id="shutter">Capture photo</button>
+   <label><input type="checkbox" id="snapDelay"> 3s timer</label>
+ </div>
+ <div id="stillTools" hidden>
+   <button id="compare" aria-pressed="false">Original</button>
+   <button id="retake">Retake</button>
+   <button id="savePreview">Save photo</button>
+ </div>
  <div id="lookLabel"></div>
  <div id="timerBar" hidden>
   <span id="timerText" role="status"></span>
@@ -22,6 +43,11 @@
  </div>
 </div>
 <span id="sceneLabel"></span>
+<div id="startModes" hidden>
+ <button id="photoStart" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 4-1 2-3h4l2 3 4 1q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>Take a photo</button>
+ <button id="videoStart" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4Z"/></svg>Live video</button>
+ <span>Try several looks on one photo or see them as you move.</span>
+</div>
 <div id="status" class="pill" role="status">Loading body tracking…</div>
 <div id="collections" role="group" aria-label="Collection">
  <button id="women" aria-pressed="true">Women</button>
@@ -68,6 +94,7 @@
  <a id="productLink" hidden rel="noopener noreferrer" target="_blank">View on Myntra ↗</a>
  <span id="liveHint"></span>
  <span id="note">Sample model · Live overlay</span>
+ <a id="studioLink" href="/?mode=photo">Photo studio</a>
  <button id="logout" hidden>Sign out</button>
  <a href="/mirror/LICENSE" target="_blank" rel="noopener">License</a>
 </aside>

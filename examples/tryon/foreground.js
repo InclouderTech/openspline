@@ -32,7 +32,10 @@ function startForeground(){
         return;
       }
       const job=flight;flight=null;
-      if(job && data.id===serial)fresh={...job,...data};
+      if(job && data.id===serial){
+        fresh={...job,...data};
+        if(photoStill)draw();
+      }else if(photoStill && !fresh)draw();
     };
   }catch{fallback();}
 }
@@ -52,7 +55,7 @@ function requestForeground(pose){
   const w=Math.round(width*scale),h=Math.round(height*scale);
   if(!sampleCanvas)sampleCanvas=layer(208,208);
   const probe=sampleCanvas.getContext('2d',{willReadFrequently:true});
-  probe.drawImage(video,x,y,width,height,0,0,w,h);
+  probe.drawImage(sourceFrame(),x,y,width,height,0,0,w,h);
   const pixels=probe.getImageData(0,0,w,h).data;
   currentPixels={pixels,w,h,crop};
   const fast=phoneEdges(pixels,w,h,span*scale);
@@ -236,7 +239,7 @@ function recoverHands(out,current,zones,face){
 }
 function cutout(path){
   ctx.save();ctx.clip(path);
-  ctx.drawImage(video,0,0,canvas.width,canvas.height);ctx.restore();
+  ctx.drawImage(sourceFrame(),0,0,canvas.width,canvas.height);ctx.restore();
 }
 function restoreArms(zones,longSleeves){
   if(longSleeves)return;
@@ -257,8 +260,8 @@ function restoreArms(zones,longSleeves){
 }
 function restoreForeground(pose,face,span,longSleeves){
   const w=canvas.width,h=canvas.height,time=performance.now();
-  const job=fresh && time-fresh.time<1400?fresh:null;
-  const device=directPhone || trackedPhone(phone,pose,w,h,time);
+  const job=fresh && (photoStill || time-fresh.time<1400)?fresh:null;
+  const device=directPhone || trackedPhone(phone,pose,w,h,photoStill && phone?phone.time:time);
   const mode=device?'Phone in front':job?(job.devices?'Face, hands & phone':'Face & hands'):
     !foregroundWorker?'Basic layering':!foregroundReady?'Loading layers…':fresh?'Layers delayed':'Starting layers…';
   if($('layersMode').textContent!==mode)$('layersMode').textContent=mode;
@@ -276,7 +279,7 @@ function restoreForeground(pose,face,span,longSleeves){
     // Use fresh video pixels even when the segmentation runs at a lower rate.
     if(!composite)composite=layer(w,h);
     const c=composite.getContext('2d');
-    c.globalCompositeOperation='copy';c.drawImage(video,0,0,w,h);
+    c.globalCompositeOperation='copy';c.drawImage(sourceFrame(),0,0,w,h);
     c.globalCompositeOperation='destination-in';
     c.drawImage(matte,crop.x,crop.y,crop.width,crop.height);
     ctx.drawImage(composite,0,0);

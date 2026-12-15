@@ -92,7 +92,8 @@ def frontend():
     return {
         "": ("text/html", "<!-- " + notice + " -->\n" + html),
         "app.js": ("text/javascript", "// " + notice + "\n" + js + "\n".join(
-            (APP / name).read_text() for name in ("outline.js", "wear.js", "volume.js", "foreground.js", "mirror.js"))),
+            (APP / name).read_text() for name in ("outline.js", "wear.js", "mannequin.js", "volume.js",
+                                                 "foreground.js", "showroom.js", "mirror.js"))),
         "style.css": ("text/css", "/* " + notice + " */\n" + css + (APP / "mirror.css").read_text()),
     }
 

@@ -284,7 +284,7 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
  #stage.presenting.tallSource #present{font-size:11px}
 }
 @media(max-height:520px) and (orientation:landscape){
- #stage.presenting:not(.tallSource) #controls{display:flex;flex-direction:row;justify-content:center;gap:6px;width:100%;padding:3px 6px}
+ #stage.presenting:not(.tallSource,.opening,.shooting) #controls{display:flex;flex-direction:row;justify-content:center;gap:6px;width:100%;padding:3px 6px}
  #stage.presenting:not(.tallSource) #controls .item{height:39px}
  #stage.presenting:not(.tallSource) header{padding:3px 9px}
  #stage.presenting:not(.tallSource) #carousel{width:174px}
@@ -322,3 +322,131 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
 #stage #productLink{font-size:13px;color:var(--accent);font-weight:700;margin:0;white-space:nowrap;text-underline-offset:3px;text-decoration:underline}
 #stage aside:has(#productLink:not([hidden])){flex-wrap:wrap;gap:5px 10px}
 @media(max-width:600px){#stage #productLink{font-size:11px}}
+
+/* The opening view and the camera share the garment rack. Keep the camera
+   opt-in even for demo links. Give the figure the full available height. */
+#stage [hidden]{display:none!important}
+#stage #picture{overflow:clip}
+#stage:not(.opening) #studioLink{display:none}
+#stage.opening #studioLink{color:var(--accent)}
+#stage #stillTools,#stage #snapTools{bottom:10px}
+#stage.frozen #picture,#stage.shooting #picture{background:#e7e1d9}
+#stage.frozen #picture #surround,#stage.shooting #picture #surround{opacity:.6}
+.wordmark,#openPhoto{display:none}
+#stage.opening :is(#camera,#present,#expandView,#switchTip,h1,#adjust,#canvas,#surround,.home){display:none}
+#stage.opening #openPhoto,#stage.opening .wordmark{display:flex}
+#stage.opening .wordmark{align-items:center;gap:8px;font:normal 28px Georgia,serif;letter-spacing:-1px;color:#153c33}
+.wordmark svg{width:32px;fill:#155547}
+.wordmark path{stroke:#fff;stroke-width:1.6;stroke-linejoin:round;fill:none}
+#stage.opening :is(#openFile,#openPhoto),#freeze,#resumeLive{padding:8px 10px;font:600 13px system-ui;color:var(--accent);background:none;border:0;cursor:pointer;white-space:nowrap}
+#stage.opening #openPhoto{border:1px solid #cfd7ce;border-radius:10px}
+#stage.opening #picture{background:radial-gradient(ellipse at 50% 37%,#fcf9f2 0%,#eee9df 63%,#d8d1c5 100%)}
+#displayCase{position:absolute;inset:0;z-index:1}
+#stage.opening #displayCase[hidden]~#canvas,#stage.opening #picture:has(#displayCase[hidden]) #surround{display:block}
+#figure{position:absolute;inset:0 0 49px;width:100%;height:calc(100% - 49px);touch-action:none;cursor:grab;outline-offset:-4px}
+#figure:active{cursor:grabbing}
+.rotateBar,.rotateTip,#snapTools,#stillTools{position:absolute;display:flex;align-items:center;justify-content:center;left:50%;transform:translateX(-50%);bottom:16px;width:max-content;gap:3px;border-radius:24px;padding:4px;background:#fffdf8e6;box-shadow:0 2px 12px #34271812;border:1px solid #fff9}
+.rotateBar button,#snapTools button,#stillTools button{background:none;cursor:pointer;border:0;border-radius:20px;padding:8px 16px;font:600 13px system-ui;color:#20483e}
+.rotateBar button:hover,#stillTools button:hover{background:#e9eee7}
+.rotateBar button[aria-pressed=true],#snapTools button,#stillTools #savePreview,#stillTools button[aria-pressed=true]{color:white;background:#165348}
+.rotateTip{left:21px;top:20px;bottom:auto;transform:none;padding:7px 12px;color:#465851;gap:7px;box-shadow:none;font:500 12px system-ui}
+.rotateTip svg,#startModes svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7}
+#stage.opening #controls #sceneLabel{display:block;order:-1;letter-spacing:2.2px;font:650 11px system-ui;text-transform:uppercase;color:#477169}
+#stage.opening #controls #collections{order:-2}
+#stage.opening #controls #garment-name::before{display:none}
+#stage.opening #controls #garment-name{display:block;text-align:center;font:normal clamp(28px,3vw,42px)/1.04 Georgia,serif;letter-spacing:-1.2px}
+#stage.opening #controls #carousel{max-width:100%;width:100%;margin:0}
+#stage.opening #controls #carousel .item{height:clamp(72px,13vh,139px);border-radius:14px;padding:5px}
+#stage.opening #controls #carousel.short .item{height:clamp(88px,17vh,160px)}
+#startModes{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;order:2;padding-top:7px}
+#startModes button{display:flex;gap:8px;align-items:center;justify-content:center;padding:15px 2px;border-radius:13px;font:600 15px system-ui;border:1px solid #145348;background:none;color:#124f43;cursor:pointer}
+#startModes #videoStart{background:#125549;color:white}
+#startModes button:hover{background:#e2eee6}
+#startModes #videoStart:hover{background:#093e34}
+#startModes span{grid-column:1/-1;text-align:center;color:#586b64;font-size:13px;line-height:1.4}
+#stage.opening #controls :is(#capture,#inspect){min-height:32px;padding:6px;font-size:13px;color:#1a5145;background:transparent;border:none;box-shadow:none}
+#stage.opening #controls #capture:hover,#stage.opening #controls #inspect:hover{background:#e9efe9}
+#stage.opening #controls #depthTools{display:contents}
+#stage.opening #controls #inspect{order:3}
+#stage.opening #controls #capture{order:4}
+#stage.opening #controls #garment-name,#stage.opening #controls #sceneLabel,#stage.opening #controls #collections,#stage.opening #controls #carousel,#stage.opening #controls #startModes{grid-column:1/-1}
+#stage.opening #controls #sceneLabel{text-align:center}
+#stage.opening #controls #collections button{font-size:14px}
+#stage.opening #controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:min-content;align-content:safe center;justify-content:center;align-items:center;gap:16px;max-height:100%;overflow:auto}
+#stage.opening #status:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:5}
+#snapTools,#stillTools{z-index:3;max-width:98%;bottom:15px}
+#snapTools label{padding:0 12px 0 4px;font:500 14px system-ui;color:var(--fg);white-space:nowrap}
+#snapDelay{accent-color:var(--accent)}
+#stage.shooting #controls,#stage.shooting #liveHint,#stage.frozen #switchTip,#stage.frozen #fps,#stage.frozen #turnOption{display:none}
+#stage.shooting #picture{grid-column:1/-1;grid-row:2/4}
+#stage.shooting{grid-template-rows:auto minmax(0,1fr) 0 auto;grid-template-columns:1fr}
+#stage.shooting header{grid-row:1;grid-column:1/-1}
+#stage.shooting aside{grid-row:4;grid-column:1/-1}
+#stage.shooting #present{display:none}
+#stage.shooting #controls{display:none!important}
+#stage.shooting.focusView #picture{inset:46px 0 0}
+#stage.shooting #shutter{padding:12px 21px;font-size:15px}
+#stage.frozen #stillTools button{padding:8px 12px}
+#stage.shooting #status,#stage.frozen #status{z-index:5}
+@media(min-width:760px) and (min-aspect-ratio:4/5){
+ #stage.opening{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,37vw,500px);grid-template-rows:74px minmax(0,1fr) auto;width:100%;max-width:none;height:100dvh;gap:0}
+ #stage.opening #picture{grid-column:1;grid-row:1/-1;border-radius:0}
+ #stage.opening header{grid-column:2;grid-row:1;justify-content:space-between;padding:12px clamp(15px,2.3vw,40px);gap:4px}
+ #stage.opening #controls{grid-column:2;grid-row:2;padding:10px clamp(22px,3vw,46px);justify-self:center;gap:clamp(8px,1.6vh,19px);width:100%}
+ #stage.opening aside{grid-column:2;grid-row:3;justify-content:center;flex-wrap:wrap;padding:10px 14px 17px;gap:7px 12px;font-size:11px}
+ #stage.opening .sources{width:auto;gap:4px}
+ #stage.opening #productLink{width:100%;justify-content:center;text-align:center}
+}
+@media(max-width:759px),(max-aspect-ratio:4/5){
+ #stage.opening{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto auto;height:100dvh;width:100%;padding:0;gap:0}
+ #stage.opening #picture{grid-column:1;grid-row:2;border-radius:0}
+ #stage.opening header{grid-column:1;grid-row:1;justify-content:space-between;padding:6px 12px}
+ #stage.opening .sources{width:auto;margin-left:auto;gap:2px}
+ #stage.opening .wordmark{font-size:24px}
+ #stage.opening .wordmark svg{width:26px}
+ #stage.opening #controls{grid-column:1;grid-row:3;width:min(100%,515px);padding:9px 12px 3px;gap:6px 8px;margin:auto;max-height:45dvh}
+ #stage.opening #controls #collections{grid-column:1;grid-row:1;padding:3px}
+ #stage.opening #controls #collections button{font-size:12px;padding:6px 4px}
+ #stage.opening #controls #sceneLabel,#stage.opening #startModes span{display:none}
+ #stage.opening #controls #garment-name{font-size:clamp(16px,4.4vw,22px);letter-spacing:-.5px;grid-column:2;grid-row:1}
+ #stage.opening #controls #carousel{grid-row:2}
+ #stage.opening #controls #carousel .item,#stage.opening #controls #carousel.short .item{height:clamp(43px,7.7dvh,80px);padding:1px;border-radius:9px}
+ #stage.opening #controls #startModes{padding:0}
+ #stage.opening #controls #startModes button{font-size:14px;padding:11px 0}
+ #stage.opening #controls :is(#inspect,#capture){min-height:28px;padding:3px;font-size:12px}
+ #stage.opening aside{grid-column:1;grid-row:4;font-size:10px;padding:1px 5px 6px;gap:3px 7px}
+ #stage.opening .rotateTip{top:10px;left:10px;font-size:10px;padding:4px 8px}
+ #stage.opening .rotateBar{bottom:8px}
+ #stage.opening .rotateBar button{font-size:12px;padding:6px 12px}
+ #stage.opening #figure{height:calc(100% - 40px)}
+ #stage:has(.mirror) :is(#freeze,#resumeLive){font-size:12px;padding:5px;white-space:nowrap}
+ #stage:has(.mirror) header h1{display:none}
+}
+@media(max-height:560px){
+ #stage.opening #controls :is(#inspect,#capture,#sceneLabel),#stage.opening #startModes span{display:none}
+ #stage.opening #controls{gap:5px}
+ #stage.opening #controls #carousel.short .item{height:60px}
+}
+@media(max-width:759px) and (orientation:landscape){
+ #stage.opening{grid-template-columns:minmax(0,1fr) clamp(270px,46vw,340px);grid-template-rows:43px minmax(0,1fr) auto;gap:0}
+ #stage.opening #picture{grid-row:1/-1;grid-column:1}
+ #stage.opening header{grid-row:1;grid-column:2;padding:5px 8px;gap:4px}
+ #stage.opening #controls{grid-row:2;grid-column:2;max-height:100%;width:100%;padding:4px 9px;gap:7px;overflow:auto}
+ #stage.opening #controls #collections{grid-row:1;grid-column:1/-1}
+ #stage.opening #controls #garment-name{grid-row:2;grid-column:1/-1;font-size:21px}
+ #stage.opening #controls #carousel{grid-row:3;grid-column:1/-1}
+ #stage.opening #controls #startModes{grid-row:4;grid-column:1/-1;gap:6px}
+ #stage.opening #controls #startModes button{font-size:12px;gap:5px}
+ #stage.opening #controls #carousel.short .item{height:clamp(44px,19vh,90px)}
+ #stage.opening aside{grid-row:3;grid-column:2;font-size:10px;gap:4px 9px;flex-wrap:wrap}
+ #stage.opening .wordmark{font-size:20px;gap:4px}
+ #stage.opening :is(#openFile,#openPhoto){padding:5px;font-size:11px}
+ #stage.opening #controls #startModes svg{width:16px}
+ #stage.opening .rotateTip{display:none}
+}
+@media(max-height:560px) and (min-width:760px){
+ #stage.opening{grid-template-rows:48px minmax(0,1fr) auto}
+ #stage.opening #controls{gap:7px;padding:4px 20px}
+ #stage.opening #controls #carousel.short .item{height:clamp(50px,18vh,82px)}
+ #stage.opening aside{padding:6px}
+}

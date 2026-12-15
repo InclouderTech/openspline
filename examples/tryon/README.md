@@ -2,8 +2,14 @@
 
 This example runs independently of the OpenSpline call service. It has two views.
 
-* **Live mirror** at `/mirror/` tracks one person in the browser. Select **Start camera** or **Open video**. Keep head and shoes visible and face the camera until **Outline tracked** appears. Then step sideways, turn slowly or move closer. Hold the right hand above the shoulder for 0.8 seconds for the next piece or the left for the previous piece. Lower both hands to rearm. The arrow keys also cycle items. The default preview uses a sample model with the camera off.
-* **Photo studio** at `/` accepts a full-length photo, a camera still or a separate product photo. Choose the garment category and indicate if someone is wearing it. Use **Original** and **Try-on** to compare. Use one item per generation.
+* **Fitting room** at `/` or `/mirror/` opens a dressed 3D mannequin. Drag the figure, focus it and use the left and right arrow keys, or select **Front**, **Side** or **Back**. Choose **Garment only** for the zoomable cloth viewer. WebGL 2 is required for 3D. The camera stays off until you choose a camera action. When WebGL is unavailable, the opening view uses the sample photo.
+* **Photo studio** at `/?mode=photo` accepts a full-length photo, a camera still or a separate product photo. Choose the garment category and indicate if someone is wearing it. Use **Original** and **Try-on** to compare. Use one item per generation.
+
+### Try on an outfit
+
+**Take a photo** opens the camera for framing. Select **Capture photo** with the optional three-second timer or use **Open photo** on the opening screen. The shutter saves the source frame in browser memory and closes the camera. Select other outfits, compare with **Original**, or choose **Save photo** to download the current view. **AI fit on photo** uses the existing private login and sends one still to the GPU. Returning to **3D model** or hiding the page clears the local shot.
+
+**Live video** starts continuous camera tracking. **Open video** runs the same preview on a local clip. Choose **Take photo** during playback to freeze a frame for repeated outfit changes. Keep head and shoes visible for a full outfit. Try a slow turn or step sideways. Hold the right hand above the shoulder for 0.8 seconds for the next piece or the left for the previous piece. Lower both hands to rearm. The arrow keys also cycle items when focus is outside the 3D figure.
 
 Select **Women** or **Men** in either view. This switches the model and available clothes without inferring gender. During playback you can fine-tune **Adjust width** separately for each piece.
 
@@ -58,4 +64,4 @@ Open `/mirror/?collection=men&demo=roadster` for the live view or `/?collection=
 
 ## Check
 
-Run `node --test motion.test.cjs outline.test.cjs volume.test.cjs presentation.test.cjs foreground.test.cjs` for landmark, outline, gesture, geometry, framing, foreground and timer checks. Check `/api/health` for `aws-fashn-v1.5` and `/api/catalog` for seven bundled entries with garment masks and joints, plus the optional Roadster item when installed. Verify that signed-out requests to `/api/tryon` and `/fit` return 401 with valid origin and `X-Fitting: 1` headers. Try an MP4 in **Open video** to exercise the same frame loop without a webcam. The frame counter measures local pose processing and preview redraws. Server render time is separate.
+Run `node --test motion.test.cjs outline.test.cjs volume.test.cjs presentation.test.cjs foreground.test.cjs showroom.test.cjs` for landmark, outline, gesture, geometry, framing, foreground, mannequin, camera lifecycle and timer checks. Check `/api/health` for `aws-fashn-v1.5` and `/api/catalog` for seven bundled entries with garment masks and joints, plus the optional Roadster item when installed. Verify that signed-out requests to `/api/tryon` and `/fit` return 401 with valid origin and `X-Fitting: 1` headers. Try an MP4 in **Open video** to exercise the same frame loop without a webcam. The frame counter measures local pose processing and preview redraws. Server render time is separate.

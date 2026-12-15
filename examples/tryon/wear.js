@@ -206,6 +206,6 @@ function restoreJaw(face){
   ctx.beginPath();
   ctx.ellipse(face.cx,face.cy,face.rx,face.ry,0,0,2*Math.PI);
   ctx.clip();
-  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  ctx.drawImage(sourceFrame(),0,0,canvas.width,canvas.height);
   ctx.restore();
 }

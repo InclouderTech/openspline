@@ -92,6 +92,9 @@ class Studio:
         return reply
 
     async def page(self,request):
+        if request.path == "/" and request.query.get("mode") != "photo" and "demo" not in request.query:
+            url = "/mirror/" + ("?collection=men" if request.query.get("collection") == "men" else "")
+            return web.Response(status=302, headers={"Location": url})
         name=request.path[1:] or "index.html"
         return web.Response(body=(APP/name).read_bytes(),content_type=STATIC[name],charset="utf-8")
 
