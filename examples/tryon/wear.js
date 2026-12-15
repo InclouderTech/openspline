@@ -94,7 +94,8 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
   const {textures,p,span,bottom,longSleeves}=look;
   const face=bottom?null:faceBounds(pose,canvas.width,canvas.height);
   const points=pointsOn(pose,canvas.width,canvas.height);
-  const t=upper?upperBodyPoints(points,look,face):points;
+  const shirt=look.garment.category==='tops';
+  const t=shirt?shirtPoints(points,look,face,pose,upper):points;
   const shoulders=mid(t[0],t[3]), hips=mid(t[6],t[9]);
   const torso=dist(hips,shoulders);
   if(hips[1]-shoulders[1]<canvas.height*.05)return;
@@ -104,7 +105,6 @@ function wear(look,pose,ease,outline,turn=null,upper=false) {
     return;
   }
   if(t[3][0]-t[0][0]<torso*.18)return;
-  const shirt=look.garment.category==='tops';
   const factors=widthProfile(look.profile,outline,shirt);
   const dress=look.garment.category==='one-pieces' && look.garment.id!=='kurta';
   // The base shirt collar and waistband can otherwise peek through a fitted

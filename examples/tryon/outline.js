@@ -154,6 +154,52 @@ function inFrame(point,margin=.012) {
   return point?.visibility>.5 && point.x>margin && point.x<1-margin && point.y>.01 && point.y<.995;
 }
 
+// Bound the visible person, including the space above the nose and below
+// the ankle landmarks. All coordinates here are in original camera pixels.
+function subjectBounds(p,w,h) {
+  if(!p || ![0,11,12].every(i=>inFrame(p[i])))return null;
+  const sx=(p[11].x+p[12].x)*.5*w;
+  const sy=(p[11].y+p[12].y)*.5*h;
+  const span=Math.max(Math.abs(p[11].x-p[12].x)*w,(sy-p[0].y*h)*1.4,w*.045);
+  const crown=p[0].y*h-Math.max(span*.47,(sy-p[0].y*h)*1.14);
+  const lower=[27,28].every(i=>inFrame(p[i]));
+  const seen=[0,11,12,13,14,15,16,19,20,23,24,25,26,27,28,29,30,31,32]
+    .filter(i=>inFrame(p[i],0)).map(i=>p[i]);
+  const xs=seen.map(q=>q.x*w),ys=seen.map(q=>q.y*h);
+  const pad=Math.max(span*.14,h*.023);
+  return {
+    left:Math.max(0,Math.min(sx-span*.89,...xs)-pad),
+    right:Math.min(w,Math.max(sx+span*.89,...xs)+pad),
+    top:Math.max(0,Math.min(crown,...ys)-pad),
+    bottom:lower?Math.min(h,Math.max(...ys)+pad*1.36):h,
+    lower
+  };
+}
+
+// The video and garment are one composited layer. Size them together, never
+// stretching an axis, and never crop a visible head, foot or raised hand.
+function mirrorPlacement(w,h,vw,vh,bounds,previous){
+  const contain=Math.min(vw/w,vh/h);
+  const box=bounds||{left:0,right:w,top:0,bottom:h};
+  const safe=Math.min(vw/(box.right-box.left),vh/(box.bottom-box.top));
+  const fill=Math.max(vw/w,vh/h);
+  const wanted=Math.min(safe,contain*3.25,Math.max(fill,contain*(box.lower?1.65:1)));
+  // Zoom out immediately for safety, ease back in after movement.
+  const old=previous && previous.vw===vw && previous.vh===vh?previous:null;
+  const scale=old && old.scale<wanted ?
+    (old.scale*1.035>wanted?old.scale:blend(old.scale,wanted,.075)):wanted;
+  function translate(size,view,start,end,before){
+    const extent=size*scale;
+    if(extent<=view)return (view-extent)*.5;
+    const target=view*.5-(start+end)*.5*scale;
+    const eased=before==null?target:Math.abs(target-before)<view*.05?before:blend(before,target,.16);
+    return clamp(eased,Math.max(view-extent,-start*scale),Math.min(0,view-end*scale));
+  }
+  const left=translate(w,vw,box.left,box.right,old?.left);
+  const top=translate(h,vh,box.top,box.bottom,old?.top);
+  return {vw,vh,scale,left,top};
+}
+
 // Keep preview eligibility separate from the stricter full-body photo gate.
 // Never place a garment using a detector's off-screen estimates of the hips.
 function previewFraming(pose,category,aspect) {
@@ -186,7 +232,7 @@ function faceBounds(pose,w,h) {
 
 function upperBodyPoints(points,look,face) {
   const t=points.map(p=>[...p]), top=mid(t[0],t[3]),span=dist(t[0],t[3]);
-  const rise=face?clamp(face.chin+span*.18-top[1],0,span*.24):0;
+  const rise=face?clamp(face.chin+span*.19-top[1],0,span*.24):0;
   const base=mid(look.p[0],look.p[3]);
   for(const side of [0,3]){
     t[side][1]+=rise;
@@ -196,6 +242,19 @@ function upperBodyPoints(points,look,face) {
     }
   }
   return t;
+}
+
+// At the edge of the frame the hip locations are much noisier than the
+// shoulders. Ease the shirt back onto measured hips as they come into view.
+function shirtPoints(points,look,face,pose,upper){
+  const confidence=Math.min(pose[23].visibility,pose[24].visibility);
+  const margin=1-Math.max(pose[23].y,pose[24].y);
+  const f=upper?0:clamp(Math.min((confidence-.5)/.32,(margin-.005)/.16),0,1);
+  if(f>=1)return points;
+  const local=upperBodyPoints(points,look,face);
+  if(f===0)return local;
+  const u=f*f*(3-2*f);
+  return local.map((q,i)=>lerpPoint(q,points[i],u));
 }
 
 function jointAdvice(pose,aspect,forCapture=false) {

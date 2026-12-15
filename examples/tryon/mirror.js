@@ -9,6 +9,87 @@ let detector, stream, lastPose, request, starting = false, signed = false, track
 let fileURL, skeleton, lastSeen=0, direction=0, heldSince=0, latched=false;
 let profile=null, profileAtMs=-Infinity, lastRead=-Infinity, latestPose=null, liveAdvice='';
 let turn=null, maskSupported=true;
+let placement=null, surroundAt=0, fitTimer=null;
+const picture=$('picture'),stage=$('stage'),surround=$('surround').getContext('2d');
+const launch=new URLSearchParams(location.search);
+const demoPiece=launch.get('demo');
+$('timerBar').before(canvas);
+$('controls').prepend($('sceneLabel'));
+function placeMirror(now=performance.now()){
+  const vw=picture.clientWidth,vh=picture.clientHeight;
+  const w=canvas.width,h=canvas.height;
+  if(!vw || !vh || !w || !h)return;
+  const live=canvas.classList.contains('mirror');
+  const bounds=live?subjectBounds(lastPose,w,h):null;
+  const rect=mirrorPlacement(w,h,vw,vh,bounds,placement);
+  placement=rect;
+  const x=live?vw-rect.left:rect.left;
+  const s=rect.scale;
+  canvas.style.transform='translate3d('+x.toFixed(2)+'px,'+rect.top.toFixed(2)+'px,0) scale('+(live?-s:s)+','+s+')';
+  if(!live || now-surroundAt>180){
+    // Continue the scene's colors into unused space without displaying
+    // duplicate faces. Sample narrow strips at the edges at low resolution.
+    const src=canvas;
+    const sw=src.width, sh=src.height;
+    if(sw>1 && sh>1){
+      for(let i=0;i<2;i++){
+        const right=live?!i:i;
+        surround.drawImage(src,right?sw*.967:0,0,sw*.033,sh,i*16,0,16,32);
+      }
+      surroundAt=now;
+    }
+  }
+}
+new ResizeObserver(()=>{placement=null;placeMirror();}).observe(picture);
+function present(active){
+  stage.classList.toggle('presenting',active);
+  $('present').textContent=active?'Controls':'Demo mode';
+  $('present').setAttribute('aria-pressed',String(active));
+  if(active)expandControls(false);
+  else stage.classList.remove('focusView');
+  placement=null;
+}
+function focusView(active){
+  stage.classList.toggle('focusView',active);
+  $('present').textContent=active?'Show controls':'Controls';
+}
+$('present').onclick=()=>{
+  if(stage.classList.contains('focusView'))focusView(false);
+  else present(!stage.classList.contains('presenting'));
+};
+function fullscreenState(active){
+  if(stage.classList.contains('presenting'))focusView(active);
+  const name=active?'Exit full screen':'Full screen';
+  $('expandView').title=name;
+  $('expandView').setAttribute('aria-label',name);
+  $('expandView').setAttribute('aria-pressed',String(active));
+  $('expandIcon').setAttribute('d',active?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
+}
+document.addEventListener('fullscreenchange',()=>fullscreenState(!!document.fullscreenElement));
+$('expandView').onclick=async()=>{
+  if(document.fullscreenElement){await document.exitFullscreen();return;}
+  if(stage.classList.contains('inPage')){
+    stage.classList.remove('inPage');fullscreenState(false);return;
+  }
+  present(true);
+  try{await document.documentElement.requestFullscreen();}
+  catch{
+    stage.classList.add('inPage');fullscreenState(true);
+    status('Using the available browser window.');
+    setTimeout(()=>{if($('status').textContent==='Using the available browser window.')status('');},2400);
+  }
+};
+let touchStart;
+picture.addEventListener('pointerdown',e=>{
+  if(e.isPrimary && !e.target.closest('button'))touchStart=[e.clientX,e.clientY,e.pointerId];
+});
+picture.addEventListener('pointerup',e=>{
+  if(!touchStart || e.pointerId!==touchStart[2])return;
+  const dx=e.clientX-touchStart[0],dy=e.clientY-touchStart[1];
+  touchStart=null;
+  if(state.current && !state.busy && Math.abs(dx)>Math.max(45,Math.abs(dy)*1.4))next(dx<0?1:-1);
+});
+picture.addEventListener('pointercancel',()=>{touchStart=null;});
 const inputFrame=layer(1,1), inputContext=inputFrame.getContext('2d',{alpha:false});
 const detectorInputLimit=704;
 const playing = () => Boolean(stream || fileURL);
@@ -38,17 +119,22 @@ $('ease').oninput=()=>{
 function updateInfo(){
   if(!state.current)return;
   const mine=myFits.has(state.current.garment.id);
+  $('lookLabel').textContent=state.current.garment.name;
+  if(stage.classList.contains('focusView')){
+    for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
+  }
+  $('sceneLabel').textContent=playing()?(mine?'Your fit':'Live preview'):'Sample look';
   $('personal').hidden=!mine || !playing();
   $('tracker').hidden=!playing();
   $('fitOptions').hidden=!playing();
   $('depthTools').hidden=!volume || !activeFit()?.look;
   $('turnOption').hidden=!playing();
-  $('note').textContent=playing()?(mine?'Your fit · Tracked video':'Live preview · Fit to me sends one frame to AWS'):'Sample model · AI photo';
+  $('note').textContent=playing()?'Fitting sends one photo to AWS · Video stays here':'Sample model · AI photo';
   if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
-function selectCollection(value){
+function selectCollection(value,initial=null){
   if(state.busy || !allPieces.length)return;
   collection=value;
   $('women').setAttribute('aria-pressed',String(value==='women'));
@@ -58,7 +144,7 @@ function selectCollection(value){
   const ids=new Set(state.garments.map(g=>g.id));
   for(const btn of document.querySelectorAll('.item'))btn.hidden=!ids.has(btn.dataset.id);
   $('carousel').classList.toggle('short',value==='men');
-  choose(state.garments[0].id);
+  choose(ids.has(initial)?initial:state.garments[0].id);
 }
 $('women').onclick=()=>selectCollection('women');
 $('men').onclick=()=>selectCollection('men');
@@ -135,6 +221,7 @@ function draw() {
     wear(activeFit()?.look,lastPose,Number($('ease').value)/100,upper?null:currentProfile,body?turn:null,upper);
   }
   if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
+  placeMirror();
   if(playing()) {
     tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
     if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
@@ -145,8 +232,14 @@ function draw() {
       $('trackingMode').dataset.ready=String(!!(body && (currentProfile||rotated)));
     }
     $('hint').textContent=liveAdvice;
+    const cue=framing.mode==='waiting'?framing.hint:upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
+    if($('liveHint').textContent!==cue)$('liveHint').textContent=cue;
     $('hint').classList.toggle('hidden',!liveAdvice);
-    $('capture').disabled = state.busy || !tracking;
+    if(!state.busy){
+      const title=tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
+      if($('capture').textContent!==title)$('capture').textContent=title;
+    }
+    $('capture').disabled = state.busy;
   }
 }
 
@@ -159,11 +252,13 @@ function sample() {
   canvas.width = 600; canvas.height = 900;
   const still=studioFits.get(state.current?.garment.id)?.image;
   if(still)ctx.drawImage(still,0,0,600,900);
+  placement=null;placeMirror();
   lastPose=null; state.smoothed=null;
   $('hint').classList.add('hidden');
   $('capture').disabled = !state.current;
   updateInfo();
   $('fps').textContent = '';
+  $('liveHint').textContent='';
 }
 
 function resetTracking(){
@@ -204,6 +299,8 @@ function readPose(now) {
 
 function resizeVideo(){
   canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  placement=null;surroundAt=-Infinity;
+  stage.classList.toggle('tallSource',canvas.height>canvas.width);
   resetTracking();
   const scale=Math.min(1,detectorInputLimit/Math.max(1,canvas.width,canvas.height));
   inputFrame.width=Math.max(1,Math.round(canvas.width*scale));
@@ -232,6 +329,8 @@ function frame(now) {
 
 function stop(restore=true) {
   cameraSession++;
+  cancelPendingFit();
+  stage.classList.add('tallSource');
   resetTracking();
   myFits.clear();
   volume?.clear();
@@ -314,6 +413,49 @@ $('login').onsubmit = async e => {
   finally { btn.disabled=false; }
 };
 
+function cancelPendingFit(){
+  if(!fitTimer)return;
+  fitTimer=null;
+  $('timerBar').hidden=true;
+  status('');
+}
+$('cancelTimer').onclick=cancelPendingFit;
+function readiness(){
+  if(!latestPose || performance.now()-lastSeen>400)return 'Step into view';
+  const advice=jointAdvice(latestPose,canvas.width/canvas.height,true);
+  if(advice)return advice;
+  if(!tracking || (turn && !turn.straight))return 'Face forward';
+  return '';
+}
+async function waitForFit(sessionAtStart){
+  const token={};
+  fitTimer=token;
+  const start=performance.now();
+  let steadyAt=null;
+  $('timerBar').hidden=false;
+  $('capture').textContent='Waiting for pose…';
+  try{
+    while(fitTimer===token && sessionAtStart===cameraSession && playing() && !document.hidden){
+      const now=performance.now();
+      if(now-start>45000){
+        status('Timer ended. No photo sent.');return false;
+      }
+      const advice=readiness();
+      if(advice)steadyAt=null;
+      else steadyAt??=now;
+      const remaining=steadyAt===null?null:Math.ceil(COUNTDOWN_SECONDS-(now-steadyAt)/1000);
+      if(remaining!==null && remaining<=0)return true;
+      const message=advice?advice+' · Timer paused':'Hold still · Sending one photo in '+remaining;
+      if($('timerText').textContent!==message)$('timerText').textContent=message;
+      await sleep(90);
+    }
+    return false;
+  }finally{
+    if(fitTimer===token)fitTimer=null;
+    $('timerBar').hidden=true;
+  }
+}
+
 async function capture() {
   if(state.busy || !state.current || starting || $('capture').disabled) return;
   const id=state.current.garment.id;
@@ -333,19 +475,9 @@ async function capture() {
   $('women').disabled=$('men').disabled=true;
   $('carousel').inert=true;
   try {
-    for(let n=COUNTDOWN_SECONDS;n>0;n--) {
-      $('countdown').textContent=n; $('countdown').classList.remove('hidden');
-      await sleep(1000);
-    }
-    $('countdown').classList.add('hidden');
-    if(sessionAtStart!==cameraSession)return;
-    if(!playing() || !tracking || document.hidden) {
-      status('Capture cancelled. Keep your whole body visible.'); return;
-    }
-    const advice=jointAdvice(latestPose,canvas.width/canvas.height,true);
-    if(advice || (turn && !turn.straight)) {
-      status((advice||'Face forward')+'. Then tap Fit to me again.');return;
-    }
+    status('');
+    if(!await waitForFit(sessionAtStart))return;
+    if(sessionAtStart!==cameraSession || !playing() || document.hidden || readiness())return;
     status(''); flash();
     const crop=poseCrop(latestPose,canvas.width,canvas.height);
     const reference=pointsOn(latestPose,canvas.width,canvas.height).map(
@@ -378,9 +510,9 @@ async function capture() {
     state.busy=!$('result').classList.contains('hidden');
     $('women').disabled=$('men').disabled=false;
     $('carousel').inert=false;
-    $('capture').disabled=playing()?!tracking:false;
+    $('capture').disabled=state.busy;
     updateInfo();
-    $('countdown').classList.add('hidden');
+    $('timerBar').hidden=true;
   }
 }
 $('review').onclick=()=>{
@@ -395,6 +527,10 @@ $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
   if($('sign').open || $('orbit').open) return;
+  if(e.key==='Escape' && fitTimer){cancelPendingFit();return;}
+  if(e.key==='Escape' && stage.classList.contains('inPage')){
+    stage.classList.remove('inPage');fullscreenState(false);return;
+  }
   if(state.busy) {
     if(e.key==='Escape' && !$('result').classList.contains('hidden')) $('close').click();
     return;
@@ -409,6 +545,9 @@ window.addEventListener('keydown',e=>{
 
 async function start() {
   $('camera').disabled=true;
+  $('controls').inert=true;
+  stage.classList.add('tallSource');
+  present(launch.has('demo'));
   fetch('/session').then(r=>r.json()).then(s=>session(s.signedIn)).catch(()=>session(false));
   await loadCatalog();
   allPieces=state.garments;
@@ -419,7 +558,9 @@ async function start() {
     studioFits.set(garment.id,{image,look:buildLook(image,garment.fit,garment)});
   }));
   setupVolume();
-  selectCollection(collection);
+  const initial=allPieces.find(g=>g.id===demoPiece);
+  selectCollection(initial?.collection||collection,demoPiece);
+  $('controls').inert=false;
   detector=await loadPose();
   status('');
   $('openFile').disabled=$('camera').disabled=false;

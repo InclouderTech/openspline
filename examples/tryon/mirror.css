@@ -166,3 +166,154 @@ dialog button{flex:1}#loginError,.error{color:#a32e13}
   #stage:has(.mirror) #status:not(:empty){top:52px;max-width:92%;left:50%;transform:translateX(-50%)}
   #stage:has(.mirror) aside{font-size:10px}
 }
+/* The displayed image has its own crop. Detection, fitting and photo capture
+   always use the original feed. The surround is made only from edge colors. */
+#picture{position:relative;overflow:hidden;border-radius:20px;min-width:0;min-height:0;isolation:isolate;background:#e4d9cf;touch-action:pan-y}
+#picture #canvas{position:absolute;left:0;top:0;width:auto;height:auto;max-width:none;max-height:none;border-radius:0;transform-origin:0 0;will-change:transform}
+#surround{position:absolute;inset:-12%;width:124%;height:124%;filter:blur(28px);pointer-events:none}
+#timerBar{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;background:#0a2b26ed;border:1px solid #ffffff30;box-shadow:0 5px 24px #0002;color:#fff;line-height:1.35;border-radius:16px;width:max-content;max-width:96%;font-size:clamp(13px,1.4vw,18px)}
+#cancelTimer,#present,#expandView{cursor:pointer;font:600 13px system-ui;border:none;border-radius:11px;color:var(--accent);padding:10px;background:#e3eeea}
+#cancelTimer{background:white}
+#expandView{display:grid;place-items:center;width:37px;height:37px;padding:0}
+#sceneLabel,#lookLabel{display:none}
+.sources{gap:6px}
+#stage:has(.mirror) #openFile{display:none}
+#stage:has(.mirror) #controls #hint{min-height:36px}
+#stage:has(.mirror) #tracker{min-height:22px}
+#stage:has(.mirror) #fitOptions{min-height:20px}
+#stage:has(.mirror) #status:not(:empty)~#fps{display:none}
+#stage:has(#timerBar:not([hidden])) #hint{visibility:hidden}
+@media(max-width:600px){
+ #stage:not(.presenting) .home{font-size:0}
+ #stage:not(.presenting) .home::after{content:'← Studio';font-size:12px}
+ #stage:not(.presenting) #present{font-size:12px;padding:9px 7px}
+ #stage:not(.presenting) #expandView{height:34px;width:32px}
+ #stage:not(.presenting) #openFile{font-size:11px;padding:2px}
+ #stage:not(.presenting) #camera{padding:10px 8px}
+ #stage:not(.presenting) .sources{gap:4px}
+}
+@media(max-width:365px){#stage:not(.presenting):not(:has(.mirror)) .home{display:none}}
+
+/* Presentation view has one quiet control strip. The full control panel
+   remains available without stopping video or dropping a private fit. */
+#stage.presenting{width:100%;max-width:none;height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;gap:0;background:#f9f8f4;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#stage.presenting header{grid-column:1;grid-row:1;gap:10px;padding:9px 16px}
+#stage.presenting h1{display:block;font-size:26px;padding-left:3px;letter-spacing:-1px}
+#stage.presenting #picture{grid-row:2;grid-column:1;border-radius:0}
+#stage.presenting aside{grid-column:1;grid-row:4;justify-content:center;min-height:24px;gap:10px;font-size:11px;padding:2px 12px 6px}
+#stage.presenting aside a{margin:0;font-size:11px}
+#stage.presenting #controls{grid-row:3;grid-column:1;align-self:center;margin:auto;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:14px;width:100%;max-width:1220px;max-height:none;overflow:visible;padding:10px 16px 5px;min-width:0}
+#stage.presenting :is(.home,#turnOption,#adjust,#fitOptions,#switchTip,#fps,#tracker label){display:none}
+#stage.presenting #controls #hint{display:none}
+#stage.presenting #garment-name::before{display:none}
+#stage.presenting #garment-name{font:normal 23px/1.1 Georgia,serif;letter-spacing:-.7px;text-align:left;min-height:0}
+#stage.presenting #collections{padding:3px}
+#stage.presenting #collections button{padding:9px 10px;font-size:13px}
+#stage.presenting #carousel{width:clamp(240px,23vw,310px);margin:0;gap:6px;max-width:100%}
+#stage.presenting #carousel.short{width:122px}
+#stage.presenting #controls .item{height:60px;aspect-ratio:auto;padding:2px;border-radius:10px}
+#stage.presenting #controls #inspect,#stage.presenting #capture{min-height:42px;padding:9px 15px;font-size:14px;border-radius:12px;white-space:nowrap}
+#stage.presenting #tracker{display:none}
+#stage.presenting #personal{flex-direction:column;gap:4px}
+#stage.presenting #personal button{padding:4px 7px;font-size:12px;white-space:nowrap}
+#stage.presenting #status{top:64px;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;font-size:13px}
+#stage.presenting #sceneLabel{display:none}
+#stage.presenting .sources{margin-left:auto}
+#stage.presenting #camera{font-size:13px;padding:11px 15px}
+#stage.presenting #expandView{background:transparent}
+#stage.presenting #present{background:none}
+#stage.presenting #present:hover,#stage.presenting #expandView:hover{background:#e3eeea}
+#stage.presenting #openFile{font-size:13px}
+#stage.presenting #controls:has(#personal:not([hidden])) #garment-name{display:none}
+#liveHint{display:none}
+#stage.presenting #liveHint:not(:empty){display:block;font-size:12px;color:var(--fg);line-height:1.3;text-align:center}
+@media(max-width:1110px){
+ #stage.presenting #controls{gap:9px}
+ #stage.presenting #garment-name{display:none}
+ #stage.presenting #collections button{padding:9px 7px}
+ #stage.presenting #controls #inspect,#stage.presenting #capture{padding:8px 10px;font-size:13px}
+ #stage.presenting #carousel{width:210px;gap:4px}
+ #stage.presenting #controls .item{height:48px}
+}
+@media(max-width:759px){
+ #stage.presenting header{padding:5px 8px}
+ #stage.presenting h1{font-size:21px}
+ #stage.presenting #camera{padding:10px;font-size:12px}
+ #stage.presenting #present,#stage.presenting #openFile{font-size:12px;padding:4px}
+ #stage.presenting #controls{display:grid;grid-template-columns:1fr 1fr;justify-items:stretch;gap:5px 9px;padding:7px 10px 3px;width:min(100%,510px)}
+ #stage.presenting #carousel,#stage.presenting #carousel.short{width:100%;gap:3px;grid-column:2;grid-row:1}
+ #stage.presenting #carousel.short{width:116px;justify-self:center}
+ #stage.presenting #controls .item{height:clamp(38px,6dvh,55px);padding:1px}
+ #stage.presenting #collections button{padding:8px 4px;font-size:12px}
+ #stage.presenting #controls #inspect,#stage.presenting #capture{min-height:37px;padding:6px 8px;font-size:13px}
+ #stage.presenting #personal{grid-column:1/-1;flex-direction:row}
+ #stage.presenting aside{font-size:10px;gap:5px;padding:2px 6px 4px;min-height:20px}
+ #stage.presenting #liveHint:not(:empty){font-size:10px;line-height:1.15}
+ #stage.presenting:not(.tallSource) #note{font-size:10px}
+ #stage.presenting aside a{font-size:10px}
+ #stage.presenting #depthTools[hidden]+#capture{grid-column:1/-1}
+}
+@media(max-width:440px){#stage.presenting h1{display:none}#stage.presenting .sources{width:100%;justify-content:space-between}}
+@media(min-width:560px) and (min-aspect-ratio:4/5){
+ #stage.presenting.tallSource{grid-template-columns:minmax(0,1fr) clamp(232px,34vw,368px);grid-template-rows:auto minmax(0,1fr) auto}
+ #stage.presenting.tallSource #picture{grid-column:1;grid-row:1/-1}
+ #stage.presenting.tallSource header{grid-column:2;grid-row:1;padding:12px 10px;justify-content:center}
+ #stage.presenting.tallSource h1{display:none}
+ #stage.presenting.tallSource .sources{margin:0;width:100%;justify-content:space-between;gap:3px}
+ #stage.presenting.tallSource #present,#stage.presenting.tallSource #openFile{font-size:12px;padding:3px}
+ #stage.presenting.tallSource #camera{padding:10px 9px;font-size:12px}
+ #stage.presenting.tallSource #expandView{width:28px;height:34px}
+ #stage.presenting.tallSource #controls{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:clamp(9px,2dvh,20px);justify-content:flex-start;align-items:stretch;padding:8px clamp(14px,2vw,30px);max-height:100%;overflow-y:auto}
+ #stage.presenting.tallSource #controls #garment-name{display:block;min-height:0;font-size:clamp(26px,3vw,40px);text-align:center;letter-spacing:-1px}
+ #stage.presenting.tallSource #controls #sceneLabel{display:block;text-align:center;text-transform:uppercase;letter-spacing:1.7px;font:650 10px system-ui;color:#417568;order:-1}
+ #stage.presenting.tallSource #collections{order:-2}
+ #stage.presenting.tallSource #controls #carousel{width:100%;gap:5px}
+ #stage.presenting.tallSource #controls .item{height:clamp(48px,10dvh,88px)}
+ #stage.presenting.tallSource #controls #carousel.short .item{height:clamp(80px,18vh,164px)}
+ #stage.presenting.tallSource aside{grid-row:3;grid-column:2;text-align:center;flex-wrap:wrap;gap:4px 12px;line-height:1.4;padding-bottom:10px}
+ #stage.presenting.tallSource #personal{flex-direction:row}
+ #stage.presenting.tallSource #liveHint{order:1}
+}
+@media(min-width:560px) and (max-width:800px) and (min-aspect-ratio:4/5){
+ #stage.presenting.tallSource header{padding:9px 6px}
+ #stage.presenting.tallSource .sources button{white-space:nowrap}
+ #stage.presenting.tallSource #openFile{font-size:11px;padding:0}
+ #stage.presenting.tallSource #camera{padding:10px 6px;font-size:11px}
+ #stage.presenting.tallSource #present{font-size:11px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #stage.presenting:not(.tallSource) #controls{display:flex;flex-direction:row;justify-content:center;gap:6px;width:100%;padding:3px 6px}
+ #stage.presenting:not(.tallSource) #controls .item{height:39px}
+ #stage.presenting:not(.tallSource) header{padding:3px 9px}
+ #stage.presenting:not(.tallSource) #carousel{width:174px}
+ #stage.presenting:not(.tallSource) #carousel.short{width:86px}
+ #stage.presenting:not(.tallSource) #controls #inspect,#stage.presenting:not(.tallSource) #capture{min-height:34px;padding:5px 8px;font-size:12px}
+ #stage.presenting:not(.tallSource) #personal{display:none}
+ #stage.presenting.tallSource #controls #sceneLabel{display:none}
+ #stage.presenting.tallSource #controls #carousel.short .item{height:60px}
+}
+
+/* Full screen works as an in-page focus view when the host browser does
+   not expose native fullscreen. Keep stop and exit available throughout. */
+#stage.presenting.focusView{display:block;position:fixed;inset:0;background:#152720}
+#stage.presenting.focusView #picture{position:absolute;inset:0;border-radius:0}
+#stage.presenting.focusView :is(#controls,aside,h1,#openFile){display:none}
+#stage.presenting.focusView header{position:absolute;inset:0 0 auto;z-index:1;display:block;padding:calc(env(safe-area-inset-top) + 9px) 12px 0;pointer-events:none}
+#stage.presenting.focusView .sources{display:flex;justify-content:flex-start;width:100%;gap:6px}
+#stage.presenting.focusView .sources button{pointer-events:auto;background:#102f29de;color:white;font:600 12px system-ui;padding:9px 11px;white-space:nowrap;min-height:38px;border-radius:14px;box-shadow:0 1px 6px #10291c18}
+#stage.presenting.focusView #expandView{width:38px;padding:6px;order:-1}
+#stage.presenting.focusView #camera{margin-left:auto;background:#102f29de}
+#stage.presenting.focusView #lookLabel{display:block;position:absolute;z-index:1;left:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);background:#102f29d9;color:white;font:500 14px Georgia,serif;border-radius:20px;padding:8px 13px;pointer-events:none}
+#stage.presenting.focusView #timerBar:not([hidden]){bottom:calc(env(safe-area-inset-bottom) + 12px)}
+#stage.presenting.focusView:has(#timerBar:not([hidden])) #lookLabel{display:none}
+#stage.presenting.focusView .sources :is(#present,#expandView){color:white;background:#102f29de;min-width:38px}
+#stage.presenting.focusView #lookLabel{animation:labelFade 2.5s both}
+@keyframes labelFade{0%,76%{opacity:1}100%{opacity:0}}
+@media(max-width:480px){
+ #stage.presenting.focusView #present{font-size:0;display:grid;place-items:center;padding:8px}
+ #stage.presenting.focusView #present::after{content:"";width:18px;height:15px;background:linear-gradient(currentColor,currentColor) center/100% 1.6px no-repeat;border-block:1.6px solid currentColor}
+ #stage.presenting aside{flex-wrap:wrap;gap:4px 9px}
+ #stage.presenting #liveHint:not(:empty){font-weight:600;font-size:11px}
+ #stage.presenting #liveHint:not(:empty)::after{content:" ·";color:#8aa19b}
+}
+#stage.presenting.focusView #status{z-index:2}
