@@ -91,3 +91,22 @@ test('upper-body outline samples visible chest and ignores hip estimates and fra
   assert.ok(measure(54).widths[1]>a.widths[1]);
   assert.equal(measure(100),null);
 });
+test('sleeve coverage follows cloth to skin, ignoring background and short mask noise',()=>{
+  const a=[70,30],b=[64,120];
+  const long=api.cuffDistance(a,b,100,(x,y)=>y<98?4:2);
+  const short=api.cuffDistance(a,b,100,(x,y)=>y<77?4:2);
+  assert.ok(long>.65 && long<.72 && short<.5);
+  assert.equal(api.cuffDistance(a,b,100,(x,y)=>y<98?4:0),null);
+  assert.equal(api.cuffDistance(a,b,100,(x,y)=>y>78 && y<81?2:4),null);
+  assert.equal(api.cuffDistance(a,[160,35],100,(x,y)=>x<125?4:2),null);
+});
+test('out-of-frame elbows stay near the visible arm without changing a reliable or lifted arm',()=>{
+  const a=[43,573],b=[-86,896],uncertain={visibility:.46};
+  const corrected=api.croppedSleeve(a,b,460,uncertain,540);
+  assert.ok(corrected[0]>-25 && corrected[0]<43 && corrected[1]>1010);
+  const other=api.croppedSleeve([502,573],[650,904],460,uncertain,540);
+  assert.ok(other[0]<570 && other[0]>502 && other[1]===corrected[1]);
+  assert.equal(api.croppedSleeve(a,b,460,{visibility:.9},540),b);
+  const raised=[-69,392];
+  assert.equal(api.croppedSleeve(a,raised,460,uncertain,540),raised);
+});

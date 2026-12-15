@@ -258,6 +258,14 @@ function restoreArms(zones,longSleeves){
     }
   }
 }
+function observedCuff(a,b,span){
+  if(!fresh || performance.now()-fresh.time>450)return null;
+  const {crop,width,height,labels}=fresh;
+  return cuffDistance(a,b,span,(x,y)=>{
+    const u=Math.floor((x-crop.x)*width/crop.width),v=Math.floor((y-crop.y)*height/crop.height);
+    return u<0||u>=width||v<0||v>=height?0:labels[v*width+u];
+  });
+}
 function restoreForeground(pose,face,span,longSleeves){
   const w=canvas.width,h=canvas.height,time=performance.now();
   const job=fresh && (photoStill || time-fresh.time<1400)?fresh:null;

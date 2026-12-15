@@ -8,6 +8,26 @@ function layer(w,h) {
   const c=document.createElement('canvas'); c.width=w; c.height=h;
   return c;
 }
+// Find the end of a short sleeve on several parallel paths down the arm.
+// Ignore a hand crossing the shirt, single noisy labels and the image edge.
+function cuffDistance(a,b,span,sample){
+  const length=dist(a,b);
+  if(length<span*.25 || b[1]-a[1]<length*.63)return null;
+  const dx=(b[0]-a[0])/length,dy=(b[1]-a[1])/length;
+  const hits=[];
+  for(const offset of [-.09,-.06,-.03,0,.03,.06,.09]){
+    let cloth=0,skin=0;
+    for(let k=12;k<=55;k++){
+      const d=k/60;
+      const label=sample(a[0]+span*(dx*d+dy*offset),a[1]+span*(dy*d-dx*offset));
+      if(label===4){cloth++;skin=0;}
+      else if(label===2 && cloth>=7){
+        if(++skin===3){hits.push((k-2)/60);break;}
+      }else{cloth=skin=0;}
+    }
+  }
+  return hits.length>=2?median(hits):null;
+}
 function buildLook(img,fit,garment,reference=null) {
   if(!fit) return null;
   const {width:w,height:h,joints,runs}=fit;
@@ -16,7 +36,7 @@ function buildLook(img,fit,garment,reference=null) {
   const p=alignJoints(joints,reference,w,h);
   const source=layer(w,h), base=source.getContext('2d');
   base.drawImage(img,0,0,w,h);
-  const raw=base.getImageData(0,0,w,h).data;
+  const pixels=base.getImageData(0,0,w,h),raw=pixels.data;
   const alpha=new Uint8Array(w*h);
   for(let i=0;i<runs.length;i+=2)alpha.fill(1,runs[i],runs[i+1]);
   const textures=Array.from({length:5},()=>layer(w,h));
@@ -79,7 +99,21 @@ function buildLook(img,fit,garment,reference=null) {
     return median(widths);
   });
   planes.forEach((data,i)=>textures[i].getContext('2d').putImageData(data,0,0));
-  return {textures,p,span,bottom,longSleeves,garment,profile,limbWidths,runs};
+  let chest=null,seam=null;
+  if(garment.category==='tops'){
+    seam=shoulderRise(p,(x,y)=>!!alpha[Math.floor(y)*w+Math.floor(x)],w,h);
+    // Keep the complete upper garment for portraits. Independent sleeve and
+    // torso transforms otherwise paint two different edges over each shoulder.
+    for(let i=0;i<alpha.length;i++){
+      const neighbors=alpha[i-w]+alpha[i+w]+alpha[i-1]+alpha[i+1];
+      raw[i*4+3]=alpha[i]?Math.min(255,83+43*(neighbors||0)):0;
+    }
+    base.putImageData(pixels,0,0);
+    chest=source;
+  }
+  const cuffs=garment.id==='polo'?[0,3].map(i=>cuffDistance(p[i],p[i+1],span,(x,y)=>
+    x<0||y<0||x>=w||y>=h?0:alpha[Math.floor(y)*w+Math.floor(x)]?4:2)):[];
+  return {textures,p,span,bottom,longSleeves,garment,profile,limbWidths,runs,chest,seam,cuffs};
 }
 
 function drawSegment(texture,a,b,c,d,wide) {
@@ -101,19 +135,70 @@ function collarHeight(rise,span,clearance) {
   return limit*Math.tanh(rise/limit);
 }
 
+function closeTopTransform(look,points,pose,outline,face,ease,height){
+  const a=points[0], b=points[3], midline=mid(a,b), span=dist(a,b);
+  if(!look.chest || span<30 || b[0]-a[0]<.8*span || height-midline[1]>.52*span)return null;
+  // Use the articulated version as soon as a visible elbow needs to move.
+  if([13,14].some(i=>inFrame(pose[i]) && pose[i].visibility>.65))return null;
+  const ratio=span/look.span;
+  const f=profileAt(widthProfile(look.profile,outline,true),0);
+  const sx=ratio*ease*clamp(f,.97,1.16),sy=ratio*.91;
+  const from=mid(look.p[0],look.p[3]);
+  const slope=pair=>Math.atan2(pair[3][1]-pair[0][1],pair[3][0]-pair[0][0]);
+  const angle=slope(points)-slope(look.p),c=Math.cos(angle),s=Math.sin(angle);
+  const align=outline?.seam!=null && look.seam!=null?
+    clamp(look.seam*.91-outline.seam-.012,-.14,.12):0;
+  const y=Math.max(midline[1]+span*align,face?face.chin+.055*span:0);
+  return [c*sx,s*sx,-s*sy,c*sy,midline[0]-from[0]*c*sx+from[1]*s*sy,
+          y-from[0]*s*sx-from[1]*c*sy];
+}
+
+function croppedSleeve(a,b,span,elbow,width){
+  if(elbow.visibility>=.65 || b[1]-a[1]<span*.45 ||
+     Math.min(a[0],width-a[0])>span*.27)return b;
+  // The detector extrapolates beyond the sides of a narrow portrait.
+  // Keep the sleeve axis near the last visible vertical slice of the arm.
+  const sign=a[0]<width/2?-1:1;
+  const outward=clamp(sign*(b[0]-a[0])/span,.095,.135);
+  return [a[0]+sign*outward*span,a[1]+1.02*span];
+}
+
 function wear(look,pose,ease,outline,turn=null,upper=false) {
   if(!look || !pose)return;
   const {textures,p,span,bottom,longSleeves}=look;
   const face=bottom?null:faceBounds(pose,canvas.width,canvas.height);
   const points=pointsOn(pose,canvas.width,canvas.height);
   const shirt=look.garment.category==='tops';
+  if(upper && shirt){
+    const matrix=closeTopTransform(look,points,pose,outline,face,ease,canvas.height);
+    if(matrix){
+      ctx.save();
+      ctx.setTransform(...matrix);
+      ctx.drawImage(look.chest,0,0);
+      ctx.restore();
+      restoreForeground(pose,face,dist(points[0],points[3]),longSleeves);
+      return;
+    }
+  }
   const t=shirt?shirtPoints(points,look,face,pose,upper):points;
   const polo=['polo','roadster'].includes(look.garment.id);
   if(polo && upper && !longSleeves){
-    // An elbow off screen can be well below the true cuff.
+    // A cropped elbow is unreliable. Prefer the observed shirt-to-skin
+    // boundary and keep the change bounded when sleeves are much longer.
+    const across=dist(t[0],t[3]);
     for(const i of [0,3]){
-      const length=dist(t[i],t[i+1]), max=dist(t[0],t[3])*.81;
-      if(length>max)t[i+1]=lerpPoint(t[i],t[i+1],max/length);
+      const elbow=pose[jointOrder[i+1]];
+      const measured=t[i+1];
+      t[i+1]=croppedSleeve(t[i],measured,across,elbow,canvas.width);
+      const length=dist(t[i],t[i+1]);
+      if(length<3)continue;
+      const projected=!inFrame(elbow) || elbow.visibility<.65;
+      const expected=t[i+1]!==measured?length:Math.min(length,across*(projected ? .97 : .84));
+      const target=observedCuff(t[i],t[i+1],across);
+      const source=look.cuffs[i/3];
+      const wanted=target && source?(target+.025)*across*dist(p[i],p[i+1])/(source*span):expected;
+      const cover=clamp(wanted,expected,Math.min(across*1.06,length*1.28));
+      t[i+1]=lerpPoint(t[i],t[i+1],cover/length);
     }
   }
   const shoulders=mid(t[0],t[3]), hips=mid(t[6],t[9]);

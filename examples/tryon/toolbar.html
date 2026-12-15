@@ -28,14 +28,17 @@
    <span class="rotateTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6C-2 8-1 16 12 16S26 8 17 6m-4 6 4 4-4 4"/></svg>Drag to rotate</span>
  </div>
  <div id="snapTools" hidden>
-   <button id="shutter">Capture photo</button>
+   <div id="snapNote">Capture &amp; fit sends one photo to AWS</div>
    <label><input type="checkbox" id="snapDelay"> 3s timer</label>
+   <button id="localShot">Photo only</button>
+   <button id="shutter" aria-describedby="snapNote">Capture &amp; fit</button>
  </div>
  <div id="stillTools" hidden>
    <button id="compare" aria-pressed="false">Original</button>
    <button id="retake">Retake</button>
-   <button id="savePreview">Save photo</button>
+   <button id="savePreview">Save original</button>
  </div>
+ <div id="photoProgress" role="status" hidden><span></span>Fitting your photo on AWS…</div>
  <div id="lookLabel"></div>
  <div id="timerBar" hidden>
   <span id="timerText" role="status"></span>

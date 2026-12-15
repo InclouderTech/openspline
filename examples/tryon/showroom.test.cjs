@@ -24,6 +24,89 @@ test('the display mannequin is closed over finite rings and fits the depth buffe
     }
   }
 });
+
+function stillFixture(fit){
+  const {c,$,events}=mock();
+  const rendered=[],requests=[],downloads=[],messages=[];
+  const mirror=read('mirror.js');
+  c.state.current={garment:{id:'polo'}};
+  c.canvas.classList.contains=cls=>cls==='unflipped';
+  $('result').classList.contains=()=>true;
+  Object.assign(c,{
+    cameraSession:1,document:{hidden:false,createElement:()=>({
+      click(){downloads.push({file:this.download,src:this.href});},removeAttribute(){}
+    })},ctx:{drawImage(source){rendered.push(source);}},placeMirror(){},latestPose:null,
+    frameToDataURL:s=>s.original,
+    post:async(url,data)=>{
+      requests.push({url,data});
+      return {ok:true,status:200,json:async()=>({image:'data:image/jpeg;base64,real-fit',fit})};
+    },
+    Image:class {width=576;height=864;async decode(){}},
+    status:text=>{if(text)messages.push(text);},
+    showResult(){throw Error('No extra modal expected');},
+    buildLook(){throw Error('Still images must not be reprojected');},
+    wear(){throw Error('Photo must not use the live overlay');}
+  });
+  run(mirror.slice(mirror.indexOf('function draw()'),mirror.indexOf('function sample()')),c);
+  run(mirror.slice(mirror.indexOf('async function capture()'),mirror.indexOf("$('review').onclick")),c);
+  const original={width:1920,height:1080,original:'raw shot',toDataURL:()=>'original'};
+  c.showStill(original,false);
+  return {c,$,events,original,rendered,requests,downloads,messages};
+}
+test('a GPU still stays visible and saves at native resolution with or without pose metadata',async()=>{
+  for(const fit of [null,{joints:[],runs:[]}]){
+    const {c,$,rendered,requests,original,downloads,messages}=stillFixture(fit);
+    assert.equal(requests.length,0);
+    assert.equal(rendered.at(-1),original);
+    assert.equal($('capture').textContent,'Fit on AWS');
+    await c.capture();
+    assert.deepEqual(messages,[]);
+    assert.equal(requests[0].data.person_image,'raw shot');
+    assert.equal(requests[0].data.garment_id,'polo');
+    const result=rendered.at(-1);
+    assert.equal(result.src,'data:image/jpeg;base64,real-fit');
+    assert.equal(c.canvas.width,576);
+    assert.equal(c.canvas.height,864);
+    assert.equal($('capture').textContent,'Save fit');
+    assert.equal($('photoProgress').hidden,true);
+    c.draw();assert.equal(rendered.at(-1),result);
+    await c.capture();
+    assert.deepEqual(downloads,[{file:'drape-polo.jpg',src:result.src}]);
+    run('originalPhoto=true;draw()',c);
+    assert.equal(rendered.at(-1),original);
+    assert.equal($('capture').textContent,'Save original');
+    await c.capture();assert.equal(downloads.at(-1).src,'original');
+    assert.equal(requests.length,1);
+  }
+});
+test('a changed garment cannot reuse a different fit and a retake clears every cached photo',async()=>{
+  const {c,rendered,requests,original}=stillFixture(null);
+  await c.capture();const polo=rendered.at(-1);
+  c.state.current.garment.id='kurta';c.draw();
+  assert.equal(rendered.at(-1),original);
+  c.state.current.garment.id='polo';c.draw();
+  assert.equal(rendered.at(-1),polo);
+  assert.equal(requests.length,1);
+  const next={width:720,height:960};
+  c.showStill(next,false);
+  assert.equal(rendered.at(-1),next);
+  assert.equal(run('photoFits.size',c),0);
+});
+test('a failed request leaves the raw photo available to retry',async()=>{
+  const {c,$,rendered,original}=stillFixture(null);
+  c.post=async()=>({status:503,ok:false});
+  await c.capture();
+  assert.equal(rendered.at(-1),original);
+  assert.equal($('capture').disabled,false);
+  assert.equal($('photoProgress').hidden,true);
+  assert.equal($('capture').textContent,'Fit on AWS');
+});
+test('one-step fitting uploads only after the camera is released and only by explicit choice',()=>{
+  const {c,events}=mock();
+  c.capture=()=>events.push('fit');
+  c.detector=null;c.setView('shoot');c.pinFrame(true);
+  assert.deepEqual(events,['copy','off','draw','fit']);
+});
 function mock(){
   const elements={},classes=new Set(),events=[];
   const $=id=>elements[id]??={style:{},classList:{add(){},toggle(){}},setAttribute(){},lastChild:{},querySelector:()=>({})};
@@ -51,7 +134,7 @@ test('model opens without camera access and offers both camera actions',()=>{
 test('the shutter saves one raw frame, releases camera and holds the photo locally',()=>{
   const {c,$,classes,events,shot}=mock();
   c.setView('shoot');c.pinFrame();c.pinFrame();
-  assert.deepEqual(events,['copy','off','pose','draw']);
+  assert.deepEqual(events,['copy','off','draw']);
   assert.equal(c.stream,null);assert.equal(c.video.srcObject,null);
   assert.ok(classes.has('frozen') && !$('stillTools').hidden && $('snapTools').hidden);
   assert.equal(run('sourceFrame()',c),shot);

@@ -450,3 +450,30 @@ dialog button{flex:1}.error{color:#a32e13}
  #stage.opening #controls #carousel.short .item{height:clamp(50px,18vh,82px)}
  #stage.opening aside{padding:6px}
 }
+/* In photo mode the canvas shows either the original or the completed render. */
+#stage.frozen :is(#adjust,#turnOption,#switchTip,#tracker,#fitOptions,#lookLabel,#hint),
+#stage.shooting #lookLabel{display:none!important}
+#stage.shooting #snapTools{
+ display:grid;grid-template-columns:auto auto auto;gap:6px;align-items:center;
+ padding:10px 8px 7px;border-radius:21px;background:#fffdf9f5;max-width:calc(100% - 12px)
+}
+#snapNote{grid-column:1/-1;color:#36564e;font:500 13px/1.4 system-ui;text-align:center;padding:0 8px 3px}
+#stage.shooting #snapTools label{display:flex;gap:5px;align-items:center;padding:0 7px}
+#stage.shooting #localShot,#stage.frozen #stillTools #savePreview{color:#155146;background:#e4eee8}
+#stage.shooting #localShot,#stage.shooting #shutter{padding:11px 17px;font:600 14px system-ui;white-space:nowrap}
+#stage.shooting #localShot:disabled,#stage.frozen #stillTools button:disabled{opacity:.5;cursor:wait}
+#stage.frozen #compare{background:#155146;color:#fff}
+#photoProgress{position:absolute;z-index:4;left:50%;top:15px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:95%;width:max-content;padding:11px 18px;border-radius:22px;background:#113e35f2;color:white;font:500 14px/1.4 system-ui;box-shadow:0 4px 18px #09242019}
+#photoProgress span{width:15px;height:15px;border:2px solid #ffffff50;border-top-color:white;border-radius:50%;animation:photoWait 1s linear infinite}
+@keyframes photoWait{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#photoProgress span{animation:none}}
+@media(max-width:480px),(max-height:480px){
+ #stage.shooting #snapTools{gap:3px;padding:7px 5px}
+ #stage.shooting #snapTools label,#stage.shooting #localShot,#stage.shooting #shutter{font-size:12px;padding:10px 8px}
+ #stage.shooting #snapTools label{padding:0 3px}
+ #snapNote{font-size:12px}
+}
+@media(max-width:345px){
+ #stage.shooting #snapTools{grid-template-columns:auto auto}
+ #stage.shooting #snapTools label{grid-column:1/-1;justify-content:center}
+}

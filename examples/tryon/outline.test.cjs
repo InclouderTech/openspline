@@ -123,3 +123,23 @@ test('source calibration uses small corrections and rejects implausible ones',()
   assert.ok(corrected[0][0]>p[0][0] && corrected[0][0]<p[0][0]+2);
   assert.equal(corrected[2],p[2]);
 });
+test('close-up shoulder measurements survive cropped sides but reject an occluded shoulder',()=>{
+  const points=[[100,165],null,null,[300,165]];
+  const inside=(x,y)=>y>=120+Math.abs(x-200)*.12;
+  const rise=api.shoulderRise(points,inside,400,220);
+  assert.ok(rise>.16 && rise<.20);
+  assert.equal(api.shoulderRise(points,(x,y)=>x<200 || inside(x,y),400,220),null);
+  assert.equal(api.shoulderRise(points,()=>true,400,220),null);
+});
+test('in a chest crop one transform aligns both sleeve caps with the detected shoulder line',()=>{
+  const points=[[100,165],null,null,[300,165]];
+  const look={p:[[50,70],null,null,[150,70]],span:100,seam:.2,chest:{}};
+  const pose=upright();pose[13].visibility=pose[14].visibility=0;
+  const m=api.closeTopTransform(look,points,pose,{seam:.23},null,1,218);
+  const [a,b,c,d,x,y]=m;
+  assert.ok(Math.abs(100*a+50*c+x-200)<.01);
+  assert.ok(Math.abs(100*b+50*d+y-(165-200*.23))<3);
+  assert.equal(api.closeTopTransform(look,points,pose,null,null,1,500),null);
+  pose[13].visibility=1;
+  assert.equal(api.closeTopTransform(look,points,pose,null,null,1,218),null);
+});

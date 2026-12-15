@@ -100,13 +100,38 @@ function sourceProfile(p,alpha,torso,w,h,bottom=false) {
   return panel;
 }
 
+// Measure the shoulder slope outside the neck. The chest may run all the
+// way to the frame edges in laptop shots, so sample vertically on both sides.
+function shoulderRise(points,inside,w,h){
+  const left=points[0],right=points[3],span=dist(left,right);
+  if(span<22 || right[0]-left[0]<span*.8)return null;
+  const sides=[];
+  for(const sign of [-1,1]){
+    const heights=[];
+    for(const offset of [.34,.37,.40,.43,.46]){
+      const [x,y]=lerpPoint(left,right,.5+sign*offset);
+      if(x<2 || x>w-2 || y<4 || y>=h-1 || !inside(x,y))continue;
+      for(let i=1;i<span*.36 && y-i>2;i++){
+        if(inside(x,y-i) || inside(x,y-i-1))continue;
+        if(i>=span*.045)heights.push((i-.5)/span);
+        break;
+      }
+    }
+    if(heights.length<3)return null;
+    sides.push(median(heights));
+  }
+  if(Math.abs(sides[0]-sides[1])>.10)return null;
+  return (sides[0]+sides[1])/2;
+}
+
 function measuredProfile(pose,mask,previous,upperLook=null) {
   const w=mask.width,h=mask.height,data=mask.getAsFloat32Array();
   const raw=pointsOn(pose,w,h);
   const p=upperLook?upperBodyPoints(raw,upperLook,faceBounds(pose,w,h)):raw;
   const inside=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&data[Math.floor(y)*w+Math.floor(x)]>.51;
+  const rise=upperLook?shoulderRise(raw,inside,w,h):null;
   const widths=bodyProfile(p,inside,true,upperLook?{w,h}:null);
-  if(!widths)return null;
+  if(!widths && rise===null)return null;
   const span=dist(p[0],p[3]);
   const limbs=[0,1,3,4,6,7,9,10].map(i=>{
     if(upperLook && i>=6)return null;
@@ -129,7 +154,9 @@ function measuredProfile(pose,mask,previous,upperLook=null) {
     if(!n)return was;
     return was+clamp(n-was,-.16,.16)*.24;
   });
-  return {widths:smooth(widths,previous?.widths),limbs:smooth(limbs,previous?.limbs),upper:!!upperLook};
+  const seam=rise!==null && previous?.seam!=null?blend(previous.seam,rise,.35):rise;
+  return {widths:smooth(widths||sections.map(()=>null),previous?.widths),
+          limbs:smooth(limbs,previous?.limbs),upper:!!upperLook,seam};
 }
 
 function widthProfile(source,live,shirt) {

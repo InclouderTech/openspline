@@ -23,7 +23,7 @@ function placeMirror(now=performance.now()){
   if(!vw || !vh || !w || !h)return;
   const live=canvas.classList.contains('mirror');
   const flip=live && !canvas.classList.contains('unflipped');
-  const bounds=live?subjectBounds(lastPose,w,h):null;
+  const bounds=live && !photoStill?subjectBounds(lastPose,w,h):null;
   const rect=mirrorPlacement(w,h,vw,vh,bounds,placement);
   placement=rect;
   const x=flip?vw-rect.left:rect.left;
@@ -137,14 +137,14 @@ function updateInfo(){
     for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
   }
   $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'Your fit':'Live preview'):modelVisible()?'3D model':'Sample photo';
-  $('personal').hidden=!mine || !playing();
-  $('tracker').hidden=!playing();
-  $('fitOptions').hidden=!playing();
+  $('personal').hidden=!!photoStill || !mine || !playing();
+  $('tracker').hidden=$('fitOptions').hidden=!!photoStill || !playing();
   $('depthTools').hidden=!volume || !activeFit()?.look;
-  $('turnOption').hidden=!playing();
-  $('note').textContent=photoStill?'Only AI fitting sends this photo to AWS':playing()?'Fitting sends one photo to AWS · Video stays here':
+  $('turnOption').hidden=!!photoStill || !playing();
+  if(photoStill)return;
+  $('note').textContent=framingPhoto?'Photo only keeps the picture on this device':playing()?'Fitting sends one photo to AWS · Video stays here':
     modelVisible()?'3D preview · Estimated sides and back':'Sample model · AI photo';
-  if(!state.busy)$('capture').textContent=photoStill?'AI fit on photo':playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
+  if(!state.busy)$('capture').textContent=playing()?(mine?'Refit to me':'Fit to me'):'View AI photo';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
@@ -172,6 +172,7 @@ function choose(id) {
   document.querySelectorAll('.item').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.id===id)));
   updateInfo();
   if(!playing())sample();
+  else if(photoStill){status('');draw();}
   else if(lastPose) draw();
 }
 function next(step) {
@@ -223,6 +224,7 @@ function track(pose,now) {
 
 // Draw a fitted garment using the same pose data that drives gesture controls.
 function draw() {
+  if(photoStill){drawPhoto();return;}
   ctx.drawImage(sourceFrame(),0,0,canvas.width,canvas.height);
   updateAnchors(lastPose);
   const aspect=canvas.width/canvas.height;
@@ -230,17 +232,13 @@ function draw() {
   const upper=framing.mode==='upper';
   const body=framing.mode==='body';
   liveAdvice=framing.hint || jointAdvice(latestPose,aspect);
-  const currentProfile=photoStill || performance.now()-profileAtMs<600?profile:null;
+  const currentProfile=performance.now()-profileAtMs<600?profile:null;
   const rotated=body && volume && turn?.active && $('followTurns').checked;
-  if(!framingPhoto && !originalPhoto && state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
-    if(!photoStill || (!fresh && !flight))requestForeground(latestPose);
+  if(!framingPhoto && state.current && lastPose && (upper || (body && (state.smoothed || rotated)))) {
+    requestForeground(latestPose);
     wear(activeFit()?.look,lastPose,Number($('ease').value)/100,currentProfile,body?turn:null,upper);
   }
-  if(lastPose && !originalPhoto && $('showJoints').checked)skeletonGuide(lastPose);
-  if(photoStill){
-    $('compare').textContent=originalPhoto?'Show outfit':'Original';
-    $('compare').setAttribute('aria-pressed',String(originalPhoto));
-  }
+  if(lastPose && $('showJoints').checked)skeletonGuide(lastPose);
   placeMirror();
   if(playing()) {
     tracking = body && !!state.smoothed && !liveAdvice && (!turn || turn.straight);
@@ -252,11 +250,11 @@ function draw() {
       $('trackingMode').dataset.ready=String(!!(currentProfile||rotated));
     }
     $('hint').textContent=liveAdvice;
-    const cue=framing.mode==='waiting'?framing.hint:framingPhoto?'Frame your whole body':photoStill?'Photo preview':upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
+    const cue=framing.mode==='waiting'?framing.hint:framingPhoto?'Frame your whole body':upper?'Upper body preview':rotated?'3D turn':tracking?'Ready to fit':'Step back for full-body fitting';
     if($('liveHint').textContent!==cue)$('liveHint').textContent=cue;
     $('hint').classList.toggle('hidden',!liveAdvice);
     if(!state.busy){
-      const title=photoStill?'AI fit on photo':tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
+      const title=tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
       if($('capture').textContent!==title)$('capture').textContent=title;
     }
     $('capture').disabled = state.busy;
@@ -342,9 +340,14 @@ function frame(now) {
       if(canvas.width!==video.videoWidth || canvas.height!==video.videoHeight) {
         resizeVideo();
       }
-      inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
-      readPose(now);
-      draw(); if(!framingPhoto)gesture(now); tickFps(now);
+      if(framingPhoto){
+        ctx.drawImage(video,0,0,canvas.width,canvas.height);
+        placeMirror();
+      }else{
+        inputContext.drawImage(video,0,0,inputFrame.width,inputFrame.height);
+        readPose(now);
+        draw();gesture(now);tickFps(now);
+      }
     }
     request = requestAnimationFrame(frame);
   } catch(err) {
@@ -357,6 +360,8 @@ function frame(now) {
 function stop(restore=true) {
   cameraSession++;
   cancelShutter();
+  photoFits.clear();
+  $('photoProgress').hidden=true;
   if(photoStill){photoStill.width=photoStill.height=1;photoStill=null;}
   inputFrame.width=inputFrame.height=1;
   cancelPendingFit();
@@ -386,7 +391,7 @@ async function begin(file,photoMode=false) {
   if(starting) return;
   if(playing()) { stop(); status(''); return; }
   if(state.busy) return;
-  if(!detector) { status('Body tracking is loading. If it fails, open Photo studio.'); return; }
+  if(!photoMode && !detector) { status('Body tracking is loading. Try a photo instead.'); return; }
   starting = true;
   const sessionAtStart=cameraSession;
   status(file?'Opening video…':'Waiting for camera access…');
@@ -482,7 +487,9 @@ async function capture() {
     showResult({image:'/looks/'+id+'-result.jpg'});
     return;
   }
+  if(photoStill && fittedPhoto()){savePhoto();return;}
   const sessionAtStart=cameraSession;
+  const still=photoStill;
   const garment=state.current.garment;
   state.busy=true;
   $('capture').disabled=true;
@@ -491,30 +498,34 @@ async function capture() {
   $('carousel').inert=true;
   try {
     status('');
-    if(!photoStill && !await waitForFit(sessionAtStart))return;
-    if(sessionAtStart!==cameraSession || !playing() || document.hidden || (!photoStill && readiness()))return;
-    status(''); flash();
-    const crop=photoStill?{x:0,y:0,w:canvas.width,h:canvas.height}:poseCrop(latestPose,canvas.width,canvas.height);
-    const reference=latestPose?pointsOn(latestPose,canvas.width,canvas.height).map(
+    if(!still && !await waitForFit(sessionAtStart))return;
+    if(sessionAtStart!==cameraSession || !playing() || document.hidden || (!still && readiness()))return;
+    if(still)drawPhoto();else flash();
+    const crop=still?{x:0,y:0,w:still.width,h:still.height}:poseCrop(latestPose,canvas.width,canvas.height);
+    const reference=!still && latestPose?pointsOn(latestPose,canvas.width,canvas.height).map(
       ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]):null;
     const person=frameToDataURL(sourceFrame(),crop);
-    $('capture').textContent='Fitting on GPU…';
-    status(photoStill?'Fitting your photo on AWS…':'Fitting one frame. You can keep moving.');
+    if(!still){
+      $('capture').textContent='Fitting on GPU…';
+      status('Fitting one frame. You can keep moving.');
+    }
     const r=await post('/api/tryon',{garment_id:id,person_image:person});
     if(sessionAtStart!==cameraSession)return;
     if(r.status===401) { signOut(); return; }
+    if(r.status===409)throw Error('Another photo is being fitted. Try again shortly.');
     if(!r.ok) throw Error('Could not generate this look. Try again in a few seconds.');
     const data=await r.json();
     const image=new Image();
     image.src=data.image;
     await image.decode();
     if(sessionAtStart!==cameraSession)return;
-    if(photoStill){
-      if(data.fit){
-        myFits.set(id,{look:buildLook(image,data.fit,garment,reference),image});
-        originalPhoto=false;draw();
-      }
-      status('');showResult({image:data.image});return;
+    if(still){
+      // DWPose may not find legs in a head-and-shoulders portrait. Its
+      // optional mesh is only for motion. Never warp a finished photo.
+      if(still!==photoStill)return;
+      photoFits.set(id,image);
+      originalPhoto=false;
+      status('');return;
     }
     const look=buildLook(image,data.fit,garment,reference);
     if(!look) {
@@ -534,6 +545,7 @@ async function capture() {
     $('carousel').inert=false;
     $('capture').disabled=state.busy;
     updateInfo();
+    if(still && photoStill===still)drawPhoto();
     $('timerBar').hidden=true;
   }
 }
@@ -554,7 +566,7 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Escape' && stage.classList.contains('inPage')){
     stage.classList.remove('inPage');fullscreenState(false);return;
   }
-  if(framingPhoto && e.key===' ' && e.target===document.body){e.preventDefault();$('shutter').click();return;}
+  if(framingPhoto && e.key===' ' && e.target===document.body){e.preventDefault();$('localShot').click();return;}
   if(state.busy) {
     if(e.key==='Escape' && !$('result').classList.contains('hidden')) $('close').click();
     return;
@@ -564,7 +576,7 @@ window.addEventListener('keydown',e=>{
     const i=state.garments.indexOf(state.current.garment);
     choose(state.garments[(i+(e.key==='ArrowRight'?1:-1)+state.garments.length)%state.garments.length].id);
   }
-  if(!framingPhoto && (e.key===' '||e.key==='Enter') && e.target===document.body) { e.preventDefault(); capture(); }
+  if(!framingPhoto && !photoStill && (e.key===' '||e.key==='Enter') && e.target===document.body) { e.preventDefault(); capture(); }
 });
 
 async function start() {
@@ -597,10 +609,16 @@ async function start() {
     (launch.get('collection')!=='women' && allPieces.find(g=>g.id==='roadster'));
   selectCollection(initial?.collection||collection,initial?.id);
   $('controls').inert=false;
-  detector=await loadPose();
+  $('openPhoto').disabled=$('photoStart').disabled=false;
+  try{detector=await loadPose();}
+  catch{
+    if(!playing())status('Live tracking unavailable. You can still take or open a photo.');
+    return;
+  }
   startForeground();
-  status('');
-  for(const id of ['openFile','openPhoto','photoStart','videoStart','camera'])$(id).disabled=false;
+  if(!playing() && !starting)status('');
+  if(photoStill || framingPhoto)$('resumeLive').hidden=false;
+  for(const id of ['openFile','videoStart','camera'])$(id).disabled=false;
 }
 start().catch(err=>{
   console.error(err);
