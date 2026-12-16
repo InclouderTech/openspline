@@ -46,7 +46,7 @@ function placeMirror(now=performance.now()){
 new ResizeObserver(()=>{placement=null;placeMirror();}).observe(picture);
 function present(active){
   stage.classList.toggle('presenting',active);
-  $('present').textContent=active?'Controls':'Demo mode';
+  $('present').textContent=active?'Controls':'Hide controls';
   $('present').setAttribute('aria-pressed',String(active));
   if(active)expandControls(false);
   else stage.classList.remove('focusView');
@@ -139,22 +139,25 @@ function updateInfo(){
   if(stage.classList.contains('focusView')){
     for(const animation of $('lookLabel').getAnimations?.()||[])animation.currentTime=0;
   }
-  $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'AWS fit':'Live preview'):modelVisible()?'3D model':'Sample photo';
+  $('sceneLabel').textContent=photoStill?'Your photo':playing()?(mine?'Your fit':'Live preview'):modelVisible()?'On display':'On the model';
   $('personal').hidden=!!photoStill || !mine || !playing();
   $('tracker').hidden=$('fitOptions').hidden=!!photoStill || !playing();
   $('depthTools').hidden=!volume || !activeFit()?.look;
   $('turnOption').hidden=!!photoStill || !playing();
   if(photoStill)return;
-  $('note').textContent=framingPhoto?'Photo only keeps the picture on this device':playing()?'Fit sends one frame to AWS · Video stays here':
+  $('note').textContent=framingPhoto?'Photo only keeps the picture on this device':playing()?'Only one photo is sent for fitting. Video stays on your device.':
     modelVisible()?'3D preview · Estimated sides and back':'Sample model · AI photo';
-  const top=state.current.garment.category==='tops';
-  if(!state.busy)$('capture').textContent=!playing()?'View AI photo':
-    top?(mine?'Refit on AWS':'Fit live on AWS'):mine?'Refit to me':'Fit to me';
+  if(!state.busy)$('capture').textContent=!playing()?'See on model':mine?'Refit':'Fit to me';
   $('ease').value=easeByPiece.get(state.current.garment.id) ?? (mine?100:104);
   $('widthText').textContent=$('ease').value+'%';
 }
-async function addLinked(product){
+async function addLinked(product,catalogId=null){
   if(state.busy || starting)throw Error('Finish the current fitting first.');
+  const existing=catalogId && allPieces.find(g=>g.id===catalogId && g.product);
+  if(existing){
+    selectCollection(existing.collection,existing.id);
+    return;
+  }
   const id='linked';
   const r=await post('/api/linked',{product,sample:collection==='men'?'man':'person'});
   if(r.status===401){signOut();return;}
@@ -291,20 +294,20 @@ function draw() {
     tracking = (top?(upper||body):body && !!state.smoothed) && !liveAdvice && (!turn || turn.straight);
     if(rotated || (!liveAdvice && turn && !turn.straight))liveAdvice='Face forward for a new fit';
     if(!tracking && !liveAdvice)liveAdvice='Keep the whole garment in frame';
-    const trackingText=following?'AWS fit · '+personal.tracking:!latestPose?'Finding body…':upper?(currentProfile?'Upper body · Outline':'Upper body'):!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
+    const trackingText=following?'Your fit · '+personal.tracking:!latestPose?'Finding body…':upper?(currentProfile?'Upper body · Outline':'Upper body'):!body?'Step back':rotated?'3D turn':currentProfile?'Outline tracked':'Pose only';
     if($('trackingMode').textContent!==trackingText){
       $('trackingMode').textContent=trackingText;
       $('trackingMode').dataset.ready=String(!!(following||currentProfile||rotated));
     }
     const fitting=state.busy && !fitTimer && $('result').classList.contains('hidden');
-    const cue=fitting?'Fitting one frame on AWS…':framing.mode==='waiting'?framing.hint:rotated?'3D turn · estimated':
-      following?['Live · AWS fit',$('fps').textContent].filter(Boolean).join(' · '):
+    const cue=fitting?'Creating your look…':framing.mode==='waiting'?framing.hint:rotated?'3D turn · estimated':
+      following?['Live try-on',$('fps').textContent].filter(Boolean).join(' · '):
       top?(liveAdvice||'Ready for a live fit'):tracking?'Ready to fit':'Step back for full-body fitting';
     $('hint').textContent=following && !fitTimer?'':liveAdvice;
     if($('liveHint').textContent!==cue)$('liveHint').textContent=cue;
     $('hint').classList.toggle('hidden',!$('hint').textContent);
     if(!state.busy){
-      const title=top?(personal?'Refit on AWS':'Fit live on AWS'):tracking?(myFits.has(state.current.garment.id)?'Refit to me':'Fit to me'):'Fit with timer';
+      const title=top?(personal?'Refit':'Fit to me'):tracking?(myFits.has(state.current.garment.id)?'Refit':'Fit to me'):'Fit with timer';
       if($('capture').textContent!==title)$('capture').textContent=title;
     }
     $('capture').disabled = state.busy;
@@ -566,8 +569,8 @@ async function renderSelection(retry) {
       ([x,y])=>[(x-crop.x)/crop.w,(y-crop.y)/crop.h]):null;
     const person=still?photoUpload(still,crop):frameToDataURL(sourceFrame(),crop);
     if(!still){
-      $('capture').textContent='Fitting on GPU…';
-      status('Fitting one frame on AWS. You can keep moving.');
+      $('capture').textContent='Fitting…';
+      status('Creating your look. You can keep moving.');
     }
     const route=still?(retry?'?photo=retry':'?photo=1'):top?'?live=1':'';
     const r=garment.linked?
@@ -598,7 +601,7 @@ async function renderSelection(retry) {
     } else {
       myFits.set(id,{look,image,live});
       easeByPiece.delete(id);
-      const done=live?'AWS fit ready · Move naturally':'Your fit is ready.';
+      const done=live?'Your look is ready':'Your fit is ready.';
       status(done);
       setTimeout(()=>{if($('status').textContent===done)status('');},2400);
     }
@@ -627,7 +630,7 @@ $('clearFit').onclick=()=>{
 $('capture').onclick=capture;
 $('close').onclick=()=>{ closeResult(); $('download').removeAttribute('href'); };
 window.addEventListener('keydown',e=>{
-  if($('orbit').open || productUI.open()) return;
+  if($('orbit').open || $('roomMenu').open || productUI.open()) return;
   if(e.key==='Escape' && fitTimer){cancelPendingFit();return;}
   if(e.key==='Escape' && stage.classList.contains('inPage')){
     stage.classList.remove('inPage');fullscreenState(false);return;
@@ -681,7 +684,7 @@ async function start() {
     catch{status('Please add the product link again.');}
   }
   $('controls').inert=false;
-  $('openPhoto').disabled=$('photoStart').disabled=false;
+  $('moreOptions').disabled=$('openPhoto').disabled=$('photoStart').disabled=false;
   try{detector=await loadPose();}
   catch{
     if(!playing())status('Live tracking unavailable. You can still take or open a photo.');

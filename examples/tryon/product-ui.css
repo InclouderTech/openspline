@@ -14,18 +14,14 @@ dialog.drapeDialog{position:fixed;inset:0;width:min(460px,94vw);max-width:94vw;m
 .drapeDialog button.primary{background:#105748;color:#fff;border:none;margin-top:18px}
 .drapeDialog button.primary:hover{background:#143f34}
 .drapeDialog button.dismiss{position:absolute;right:16px;top:14px;padding:0;width:34px;height:34px;min-height:34px;border:none;border-radius:50%;background:#eaece5;font:normal 24px system-ui}
-.drapeDialog .urlRow,.drapeDialog .itemTypes,.drapeDialog #itemPhotos,.drapeDialog #viewChoices{display:flex;gap:9px;align-items:stretch}
+.drapeDialog .urlRow,.drapeDialog .itemTypes,.drapeDialog #viewChoices{display:flex;gap:9px;align-items:stretch}
 .drapeDialog .urlRow input{flex:1 1 0;width:0}
 .drapeDialog .urlRow .primary{flex:none;min-width:78px;width:auto;margin-top:4px;padding-inline:18px}
-.drapeDialog #browseItem{display:inline;width:auto;min-height:0;padding:0;margin:0;font:inherit;color:#105748;text-decoration:underline;background:none;border:none}
-.drapeDialog #itemPreview{border-top:1px solid #d5dcd4;margin-top:10px;padding-top:8px}
 .drapeDialog .itemTypes label{flex:1;min-width:0}
 .drapeDialog #itemPreview>label,.drapeDialog .itemTypes{margin-top:7px}
 .drapeDialog #applyItem{margin-top:12px}
 .drapeDialog #importNote{font-size:13px}
 .drapeDialog #recommendedView{overflow-wrap:anywhere}
-.drapeDialog #itemPhotos button{padding:3px;max-width:34%;line-height:0}
-.drapeDialog #itemPhotos img{display:block;border-radius:8px;width:100%;height:clamp(74px,14dvh,142px);object-fit:contain}
 .drapeDialog button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #165e50;border-color:#165e50;background:#e7f0ea}
 .drapeDialog #viewChoices{margin:10px 0 16px}
 .drapeDialog #viewChoices svg{display:block;margin:2px auto 7px;width:76px;height:76px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
@@ -33,7 +29,40 @@ dialog.drapeDialog{position:fixed;inset:0;width:min(460px,94vw);max-width:94vw;m
 @media(max-height:780px){
   dialog#importItem{padding:16px 20px}
   #importItem h2{font-size:28px}
-  .drapeDialog #itemPhotos img{height:clamp(70px,13dvh,101px)}
   .drapeDialog #importNote{margin:6px 0}
 }
 @media(max-width:460px){.drapeDialog .itemTypes{flex-direction:column}.drapeDialog input,.drapeDialog select{font-size:16px}}
+/* Garment selection precedes access to the camera. */
+.drapeDialog .stepLabel{font:650 11px/1.4 system-ui;letter-spacing:1.7px;text-transform:uppercase;color:#357568;margin:2px 38px 8px 0}
+.drapeDialog #browseItem{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1.5px dashed #87a99a;padding:25px 18px;margin:18px 0 20px;background:#edf3ee;border-radius:16px}
+.drapeDialog #browseItem:hover,.drapeDialog #useCurrent:hover{background:#e3eee6}
+.drapeDialog #browseItem strong{font:650 16px system-ui}
+.drapeDialog #browseItem span{font:400 14px/1.45 system-ui;color:#466558;max-width:265px;text-align:center}
+.drapeDialog #browseItem svg,.drapeDialog #useCurrent svg{display:block;width:20px;height:20px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.drapeDialog #browseItem svg{background:#fff;border-radius:50%;padding:11px;box-sizing:content-box;color:#11594a;margin-bottom:6px}
+.drapeDialog #useCurrent{margin-top:20px;background:white;display:flex;align-items:center;gap:12px;text-align:left;padding:9px 12px 9px 9px}
+.drapeDialog #currentThumb{width:47px;height:58px;object-fit:contain;border-radius:8px;background:#efeee8;mix-blend-mode:multiply}
+.drapeDialog #useCurrent span{flex:1;min-width:0;overflow-wrap:anywhere}
+.drapeDialog #useCurrent small,.drapeDialog #useCurrent strong{display:block}
+.drapeDialog #useCurrent small{font:400 13px system-ui;color:#62716a;margin-bottom:2px}
+.drapeDialog #useCurrent strong{font-weight:600}
+.drapeDialog .previewTitle{display:flex;align-items:center;justify-content:space-between;gap:10px;font:500 13px system-ui}
+.drapeDialog #startOver{width:auto;flex:0 0 auto;margin-left:auto;border:none;color:#175d4f;background:none;font-size:13px;padding:7px 0;min-height:32px;text-decoration:underline;text-underline-offset:3px}
+.drapeDialog #itemPhotos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.drapeDialog #itemPhotos>div{position:relative;min-width:0}
+.drapeDialog .refPhoto,.drapeDialog .addView{padding:4px;height:clamp(100px,18dvh,165px);position:relative}
+.drapeDialog .addView{background:none;border:1px dashed #86a595;color:#235e50;font-size:13px}
+.drapeDialog .refPhoto img{display:block;width:100%;height:100%;border-radius:7px;object-fit:contain}
+.drapeDialog .refPhoto span{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);background:#164d43e8;color:#fff;font:600 11px system-ui;padding:4px 6px;border-radius:6px}
+.drapeDialog .removePhoto{position:absolute;right:6px;top:6px;padding:0;margin:0;line-height:1;width:25px;height:25px;min-height:25px;background:#fffffff5;border-radius:50%;font-size:18px}
+.drapeDialog #referenceHelp,.drapeDialog #importNote{font-size:13px;line-height:1.35}
+.drapeDialog #mediaAlternative{margin-top:8px}
+.drapeDialog #applyItem,.drapeDialog #confirmCamera{min-height:46px}
+.drapeDialog[aria-busy=true] #applyItem,.drapeDialog[aria-busy=true] #getProduct .primary{display:flex;justify-content:center;align-items:center;gap:8px}
+.drapeDialog[aria-busy=true] #applyItem::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid #fff6;border-right-color:white;animation:drapeSpin .8s linear infinite}
+@keyframes drapeSpin{to{transform:rotate(360deg)}}
+@media(max-height:680px){
+  .drapeDialog .refPhoto,.drapeDialog .addView{height:99px}
+  .drapeDialog #browseItem{margin:14px 0;padding:12px}
+}
+@media(prefers-reduced-motion:reduce){.drapeDialog[aria-busy=true] #applyItem::before{animation:none}}

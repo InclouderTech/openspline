@@ -72,15 +72,13 @@ async function readFile(el,apply){
 }
 $('uploadPerson').onclick=()=>$('personFile').click();
 $('personFile').onchange=e=>readFile(e.target,usePerson);
-$('own').onclick=()=>$('clothFile').click();
-$('clothFile').onchange=e=>readFile(e.target,file=>usePiece('custom',file));
 function chooseImported(product){
  const bytes=Uint8Array.from(atob(product.image.split(',')[1]),c=>c.charCodeAt(0));
  $('category').value=product.category;
  $('kind').value=product.kind;
  usePiece('custom',new Blob([bytes],{type:'image/jpeg'}),product);
 }
-$('addProduct').onclick=()=>{if(!busy)productUI.choose(chooseImported);};
+$('addProduct').onclick=()=>{if(!busy)productUI.choose(chooseImported,false,{mode:personFile?'':'photo',next:()=>{if(!personFile)$('take').click();}});};
 $('category').onchange=$('kind').onchange=()=>{
  if(imported)Object.assign(imported,{category:$('category').value,kind:$('kind').value});
  refresh();
@@ -145,7 +143,7 @@ $('booth').onclose=stopCamera;
 $('take').onclick=()=>{
  const category=item==='custom'?$('category').value:item==='pants'?'bottoms':
    ['top','polo','roadster'].includes(item)?'tops':'one-pieces';
- productUI.frameCamera({category,name:names[item]},startCamera);
+ productUI.frameCamera({category,name:names[item]},startCamera,{mode:'photo',upload:()=>$('personFile').click()});
 };
 async function startCamera(choice,advice){
  $('shotAdvice').textContent=advice;

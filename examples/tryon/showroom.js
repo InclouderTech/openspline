@@ -36,10 +36,10 @@ function drawPhoto(){
   $('retake').disabled=state.busy;
   $('photoProgress').hidden=!state.busy;
   $('capture').disabled=state.busy;
-  $('capture').textContent=state.busy?'Fitting…':fit?(showing?'Save fit':'Save original'):'Fit on AWS';
+  $('capture').textContent=state.busy?'Fitting…':fit?(showing?'Save fit':'Save original'):'Try it on';
   $('sceneLabel').textContent=showing?'Fitted photo':'Original photo';
   $('liveHint').textContent=showing?'Fitted photo':fit?'Original photo':'';
-  $('note').textContent=state.busy?'One photo sent':fit?'Try again sends the original to AWS for another fit':'Fit on AWS sends this photo for fitting';
+  $('note').textContent=state.busy?'One photo sent':fit?'Try again uses your original photo':'Try it on sends this photo for fitting';
   $('hint').classList.add('hidden');
   placement=null;surroundAt=-Infinity;
   placeMirror();
@@ -75,13 +75,26 @@ function savePhoto(){
 }
 const modelVisible=()=>!$('displayCase').hidden;
 let frameChoice='auto',guideAt=-Infinity;
-function guidedCamera(photoMode){
+function startFitting(photoMode){
+  if(state.busy || starting || !state.current)return;
+  const {id,name,image}=state.current.garment;
+  const thumbnail=$('carousel').querySelector('[data-id="'+id+'"] img');
+  productUI.choose(addLinked,true,{
+    mode:photoMode?'photo':'video',
+    current:{src:thumbnail?.src||image,name},
+    next:()=>guidedCamera(photoMode,true)
+  });
+}
+function guidedCamera(photoMode,fromProduct=false){
   if(state.busy || starting || !state.current)return;
   productUI.frameCamera(state.current.garment,choice=>{
     if(playing())stop();
     frameChoice=choice;
     begin(null,photoMode);
-  });
+  },fromProduct?{
+    mode:photoMode?'photo':'video',
+    upload:()=>$(photoMode?'stillFile':'movie').click()
+  }:{});
 }
 function shotAdvice(pose,w,h,full){
   if(full)return jointAdvice(pose,w/h,true);
@@ -127,7 +140,7 @@ function setView(mode){
   $('resumeLive').hidden=!(still||framingPhoto) || !detector;
   $('freeze').hidden=mode!=='live';
   $('displayCase').hidden=!idle || !volume;
-  $('camera').textContent=idle?'Start camera':still?'3D model':fileURL?'Stop video':'Stop camera';
+  $('camera').textContent=idle?'Start camera':still?'Back to looks':fileURL?'Stop video':'Stop camera';
   $('inspect').lastChild.textContent=idle?' Garment only':' View in 3D';
   if(idle){
     $('camera').disabled=$('openFile').disabled=!detector;
@@ -179,8 +192,20 @@ function showModel(){
 function setupShowroom(){
   const surface=$('figure');
   $('capture').before($('startModes'));
-  $('photoStart').onclick=()=>guidedCamera(true);
-  $('videoStart').onclick=()=>guidedCamera(false);
+  $('photoStart').onclick=()=>startFitting(true);
+  $('videoStart').onclick=()=>startFitting(false);
+  const menu=$('roomMenu');
+  menu.querySelector('.dismiss').onclick=()=>menu.close();
+  $('moreOptions').onclick=()=>{
+    if(state.busy || starting || !state.current)return;
+    $('menuInspect').hidden=!volume || !activeFit()?.look;
+    $('menuStudio').href=$('studioLink').href;
+    menu.showModal();
+  };
+  $('menuStudio').onclick=()=>productUI.pass(state.current?.garment.linked);
+  for(const [button,action] of [['menuModel','capture'],['menuInspect','inspect'],['menuLogout','logout']]){
+    $(button).onclick=()=>{menu.close();$(action).click();};
+  }
   surface.onpointerdown=e=>{
     if(!e.isPrimary)return;
     cancelAnimationFrame(figureRAF);
@@ -207,7 +232,7 @@ function setupShowroom(){
     if(photoTimer){cancelShutter();return;}
     if(!$('snapDelay').checked){pinFrame(fit);return;}
     $('localShot').disabled=true;
-    $('snapNote').textContent=fit?'One photo will be sent to AWS':'This photo stays on your device';
+    $('snapNote').textContent=fit?'One photo will be sent for fitting':'This photo stays on your device';
     let count=3;
     $('shutter').textContent='Cancel · '+count;
     photoTimer=setInterval(()=>{
@@ -239,7 +264,7 @@ function setupShowroom(){
 function cancelShutter(){
   clearInterval(photoTimer);photoTimer=null;
   $('shutter').textContent='Capture & fit';
-  $('snapNote').textContent='Capture & fit sends one photo to AWS';
+  $('snapNote').textContent='Capture & fit sends one photo for fitting';
   $('localShot').disabled=false;
 }
 function closeSource(){

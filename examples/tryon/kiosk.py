@@ -114,8 +114,9 @@ def frontend():
     html = html.replace('<div id="status" class="pill">Starting camera…</div>',
                         (APP / "toolbar.html").read_text())
     html = html.replace('Step back so your shoulders and hips are in view', 'Face forward with head and shoes in frame')
-    html = html.replace('Try it on', 'View AI photo')
-    html = html.replace('Creating your look… this can take up to a minute', 'Creating your look on the Mumbai GPU…')
+    html = html.replace('Try it on', 'See on model')
+    html = html.replace('Creating your look… this can take up to a minute', 'Creating your look…')
+    html = html.replace("<title>Virtual Fitting Room</title>", "<title>Drape · Fitting room</title>")
     css = (ROOM / "frontend/style.css").read_text()
     return {
         "": ("text/html", "<!-- " + notice + " -->\n" + html),

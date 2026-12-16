@@ -39,17 +39,8 @@
   <h1>Find your <em>look.</em></h1>
   <p>Try a piece on the model or use your own full-length photo.</p></div>
   <fieldset id="controls">
-   <div class="title"><h2><span>01</span> Your photo</h2><button class="link" id="useSample" hidden>Use sample</button></div>
+   <div class="title"><h2><span>01</span> Choose a garment</h2></div>
    <div class="collections" role="group" aria-label="Collection"><button id="women" aria-pressed="true">Women</button><button id="men" aria-pressed="false">Men</button></div>
-   <div class="model">
-    <img id="portrait" alt="Selected full-body photo" src="/looks/person.jpg">
-    <div><b id="photoName">Sample model</b><div class="row">
-     <button id="uploadPerson"><svg><use href="#upload"/></svg>Upload</button>
-     <button id="take"><svg><use href="#camera"/></svg>Take photo</button>
-    </div></div>
-   </div>
-   <input id="personFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
-   <div class="title"><h2><span>02</span> Choose a piece</h2></div>
    <div class="rack">
     <button class="piece" data-key="kurta" hidden aria-pressed="false"><span><img src="/looks/kurta.jpg" alt="Blue embroidered kurta"><svg><use href="#check"/></svg></span>Kurta</button>
     <button class="piece" data-key="polo" hidden aria-pressed="false"><span><img src="/looks/polo.jpg" alt="Green polo"><svg><use href="#check"/></svg></span>Polo</button>
@@ -61,18 +52,25 @@
     <button class="piece" data-key="pants" aria-pressed="false"><span><img src="/looks/pants.jpg" alt="Camel pleated trousers"><svg><use href="#check"/></svg></span>Trousers</button>
    </div>
    <a id="productLink" class="link" target="_blank" rel="noopener noreferrer" hidden>View on Myntra ↗</a>
-   <button class="wide" id="addProduct" aria-haspopup="dialog">+ Add product link</button>
-   <button class="wide" id="own"><svg><use href="#upload"/></svg>Upload a garment</button>
-   <input id="clothFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
+   <button type="button" class="wide" id="addProduct" aria-haspopup="dialog"><svg><use href="#upload"/></svg>Upload product images or add a link</button>
    <div id="custom" hidden>
     <img alt="Your selected garment" id="garment">
     <label>Category<select id="category"><option value="one-pieces">Dress</option><option value="tops">Top</option><option value="bottoms">Bottoms</option></select></label>
     <label>Photo style<select id="kind"><option value="flat-lay">Product only</option><option value="model">Worn by a model</option></select></label>
    </div>
+   <div class="title"><h2><span>02</span> Your photo</h2><button class="link" id="useSample" hidden>Use sample</button></div>
+   <div class="model">
+    <img id="portrait" alt="Selected full-body photo" src="/looks/person.jpg">
+    <div><b id="photoName">Sample model</b><div class="row">
+     <button id="uploadPerson"><svg><use href="#upload"/></svg>Upload</button>
+     <button id="take"><svg><use href="#camera"/></svg>Take photo</button>
+    </div></div>
+   </div>
+   <input id="personFile" type="file" hidden accept="image/jpeg,image/png,image/webp">
    <button id="generate" class="primary"><svg><use href="#spark"/></svg><span id="action">Try on my photo</span></button>
   </fieldset>
   <p id="status" role="status"></p>
-  <small>Selected photos are processed on AWS in Mumbai. This preview shows styling only and cannot determine size or fit.</small>
+  <small>Only selected photos are sent for fitting. The preview shows style and cannot predict your size.</small>
  </section>
 </main>
 <dialog id="tips">

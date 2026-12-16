@@ -490,3 +490,41 @@ dialog button{flex:1}.error{color:#a32e13}
  #stage.presenting #controls #collections,#stage.opening #controls #collections{gap:1px;padding:1px}
  #stage.presenting #controls #collections button,#stage.opening #controls #collections button{font-size:11px;padding:7px 2px}
 }
+/* Keep the two try-on modes prominent. Secondary tools live in the menu. */
+#stage.opening #controls :is(#capture,#depthTools,#addProduct),#stage.opening :is(#openFile,#openPhoto),
+#stage.opening aside :is(#logout,#studioLink,a[href="/mirror/LICENSE"]),#stage:not(.opening) #moreOptions{display:none!important}
+#moreOptions{cursor:pointer;border:1px solid #d8ded5;color:#16483e;background:transparent;border-radius:50%;height:38px;width:38px;display:grid;place-items:center}
+#moreOptions:hover{background:#ecefe8}
+#roomMenu{width:min(355px,92vw)}
+#roomMenu :is(a,button:not(.dismiss)){display:block;font:550 15px system-ui;cursor:pointer;text-align:left;width:100%;box-sizing:border-box;margin:0;padding:14px 8px;border-radius:0;color:#234a3f;background:none;border:none;border-top:1px solid #dde3dc;text-decoration:none}
+#roomMenu :is(a,button:not(.dismiss)):hover{background:#edf3ee}
+#stage.opening .wordmark{font-size:30px}
+#stage.opening #controls #collections{border:1px solid #e3e5dd;background:#efefe9;padding:3px}
+#stage.opening #collections button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #0d382a1a;color:#15493e}
+#stage.opening #controls #carousel .item{border:1px solid #eceae2;background:#eeece6;transition:background .16s ease}
+#stage.opening #controls #carousel .item:hover{background:#e2eae2}
+#stage.opening #controls #carousel .item.active{border:1px solid #125549;box-shadow:inset 0 0 0 1px #125549;background:#e7eee8}
+#stage.opening #controls #carousel .item img{max-width:100%;object-fit:contain}
+#stage.opening #startModes #photoStart{background:#135447;color:#fff}
+#stage.opening #startModes #photoStart:hover{background:#0b4035}
+#stage.opening #startModes #videoStart{color:#144f45;background:#fff;border-color:#a1b8ac}
+#stage.opening #startModes #videoStart:hover{background:#e5efe9}
+#stage.opening aside #note{color:#657169;font-size:11px}
+#stage.opening #status:not(:empty){pointer-events:none;max-width:80vw;text-align:center}
+@media(min-width:760px) and (min-aspect-ratio:4/5){
+ #stage.opening #controls{width:min(100%,520px);padding-inline:clamp(24px,3.6vw,54px)}
+ #stage.opening #controls #sceneLabel{margin-top:14px}
+ #stage.opening #controls #garment-name{line-height:1.12;color:#153a32;margin-bottom:6px}
+ #stage.opening #controls #startModes{margin-top:4px;gap:14px 10px}
+ #stage.opening #controls #carousel{gap:10px}
+}
+@media(max-width:759px),(max-aspect-ratio:4/5){
+ #stage.opening .wordmark{font-size:24px}
+ #stage.opening #moreOptions{height:32px;width:32px}
+ #stage.opening #controls #startModes{margin:4px 0}
+ #stage.opening #controls #garment-name{line-height:1.14;max-height:2.3em;overflow:hidden}
+ #stage.opening aside #note{font-size:10px}
+}
+@media(max-height:630px){
+ #stage.opening #controls #sceneLabel,#stage.opening #controls #startModes{margin-top:0}
+}

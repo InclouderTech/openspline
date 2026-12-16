@@ -1,3 +1,50 @@
+// Compare the middle of each reference at the same resolution. Favor clear
+// edges and midtones and penalize colors that occur in only one view.
+// Pose and product type still need confirmation from the wearer.
+function garmentQuality(bytes,size){
+  const colors=new Float32Array(64),lum=new Float32Array(size*size);
+  let n=0,clipped=0,detail=0;
+  for(let i=0;i<lum.length;i++){
+    const j=i*4,r=bytes[j],g=bytes[j+1],b=bytes[j+2];
+    lum[i]=.299*r+.587*g+.114*b;
+    const x=i%size,y=Math.floor(i/size);
+    if(x<size*.18 || x>=size*.82 || y<size*.18 || y>=size*.82)continue;
+    colors[(r>>6)*16+(g>>6)*4+(b>>6)]++;
+    if(lum[i]<5 || lum[i]>250)clipped++;
+    n++;
+  }
+  for(let y=Math.floor(size*.18);y<size*.82;y++){
+    for(let x=Math.floor(size*.18);x<size*.82;x++){
+      const i=y*size+x;
+      detail+=Math.min(65,Math.abs(4*lum[i]-lum[i-1]-lum[i+1]-lum[i-size]-lum[i+size]));
+    }
+  }
+  return {colors:colors.map(v=>v/n),detail:detail/n,clipped:clipped/n};
+}
+function suggestReference(metrics){
+  let best=0,highest=-Infinity;
+  for(const [i,view] of metrics.entries()){
+    let overlap=0;
+    for(const other of metrics){
+      if(other===view)continue;
+      for(let k=0;k<64;k++)overlap+=Math.min(view.colors[k],other.colors[k]);
+    }
+    const score=Math.min(1,Math.log1p(view.detail)/3)-.65*view.clipped+
+      .55*overlap/Math.max(1,metrics.length-1);
+    if(score>highest){best=i;highest=score;}
+  }
+  return best;
+}
+async function measureGarment(source){
+  const img=new Image();
+  img.src=source;
+  await img.decode();
+  const size=144,c=document.createElement('canvas');
+  c.width=c.height=size;
+  const ctx=c.getContext('2d');
+  ctx.drawImage(img,0,0,size,size);
+  return garmentQuality(ctx.getImageData(0,0,size,size).data,size);
+}
 // Shared by the mirror and the photo studio. Only a product, never a portrait,
 // can be passed between views. Retailer text is always inserted as plain text.
 const productUI=(()=>{
@@ -5,23 +52,34 @@ const productUI=(()=>{
   document.body.insertAdjacentHTML('beforeend',`
     <dialog id="importItem" class="drapeDialog" aria-labelledby="importHeading">
       <button type="button" class="dismiss" aria-label="Cancel">×</button>
-      <h2 id="importHeading">Add a product</h2>
+      <div class="stepLabel" id="productStep"></div>
+      <h2 id="importHeading">Choose a garment</h2>
+      <input type="file" id="itemFile" multiple hidden accept="image/jpeg,image/png,image/webp">
       <form id="getProduct">
-        <label for="itemUrl">Product page or image link</label>
+        <button type="button" id="browseItem" aria-label="Upload product images">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3M12 16V3m-5 5 5-5 5 5"/></svg>
+          <strong>Upload product images</strong>
+          <span>Add 2–3 photos of the same garment. Include a clear front view.</span>
+        </button>
+        <label for="itemUrl">Or paste a product or image link</label>
         <div class="urlRow">
-          <input id="itemUrl" required type="url" placeholder="https://…" maxlength="3000" autocomplete="off" autofocus>
+          <input id="itemUrl" required type="url" placeholder="https://www.myntra.com/…" maxlength="3000" autocomplete="off">
           <button type="submit" class="primary">Fetch</button>
         </div>
-        <p>Paste a public HTTPS link or <button type="button" id="browseItem">choose a product photo</button>.</p>
-        <input type="file" id="itemFile" hidden accept="image/jpeg,image/png,image/webp">
+        <button id="useCurrent" type="button" hidden>
+          <img alt="" id="currentThumb">
+          <span><small>Continue with</small><strong id="currentLabel"></strong></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
       </form>
       <div id="importStatus" role="status"></div>
       <section id="itemPreview" hidden>
-        <label>Choose a clear front view</label>
+        <div class="previewTitle"><strong id="imageCount"></strong><button type="button" id="startOver">Start over</button></div>
         <div id="itemPhotos"></div>
+        <p id="referenceHelp"></p>
         <label>Item name<input id="itemName" maxlength="32"></label>
         <div class="itemTypes">
-          <label>Where to fit<select id="itemCategory">
+          <label>Garment<select id="itemCategory">
             <option value="tops">Top</option><option value="one-pieces">Dress or kurta</option><option value="bottoms">Bottoms</option>
           </select></label>
           <label>Photo style<select id="itemKind">
@@ -35,6 +93,7 @@ const productUI=(()=>{
     </dialog>
     <dialog id="cameraGuide" class="drapeDialog" aria-labelledby="guideHeading">
       <button type="button" class="dismiss" aria-label="Cancel">×</button>
+      <div class="stepLabel" id="cameraStep"></div>
       <h2 id="guideHeading">Frame your shot</h2>
       <p id="recommendedView"></p>
       <div id="viewChoices" role="group" aria-label="Camera framing">
@@ -49,68 +108,125 @@ const productUI=(()=>{
       </div>
       <p id="viewAdvice" role="status"></p>
       <p>Face the light. Keep the camera level and your hands clear of the garment.</p>
-      <button type="button" class="primary" id="confirmCamera">Start camera</button>
+      <button type="button" class="primary" id="confirmCamera">Open camera</button>
+      <button type="button" id="mediaAlternative" hidden>Upload my photo</button>
     </dialog>`);
   const dialog=el('importItem'),guide=el('cameraGuide'),preview=el('itemPreview');
-  let controller,selected,onUse,preparing=false,mirror=false;
+  let controller,selected,onUse,catalogImage,options={},preparing=false,mirror=false,photos=[],suggested=0;
   for(const d of [dialog,guide]){
     d.querySelector('.dismiss').onclick=()=>d.close();
   }
   const message=text=>{el('importStatus').textContent=text;};
+  const actionLabel=()=>options.mode?'Continue to camera':'Use this item';
   function reset(){
-    selected=null;
-    preview.hidden=true;
+    photos=[];selected=null;catalogImage=null;
+    preview.hidden=true;el('getProduct').hidden=false;
     el('itemPhotos').replaceChildren();
+    el('getProduct').reset();
+    el('itemFile').value='';
+    el('applyItem').textContent=actionLabel();
+    el('importHeading').textContent='Choose a garment';
     message('');
   }
   function fetching(active){
     for(const node of el('getProduct').elements)node.disabled=active;
-    el('getProduct').setAttribute('aria-busy',String(active));
+    preview.inert=active;
+    dialog.setAttribute('aria-busy',String(active));
   }
-  function choose(callback,live=false){
+  function choose(callback,live=false,config={}){
     if(dialog.open || preparing)return;
     mirror=live;
     onUse=callback;
-    el('getProduct').reset();
+    options=config;
+    el('productStep').textContent=options.mode?(options.mode==='video'?'Live video':'Photo')+'  /  1 of 2':'New look';
+    el('useCurrent').hidden=!options.current;
+    if(options.current){
+      el('currentThumb').src=options.current.src;
+      el('currentLabel').textContent=options.current.name;
+    }
     reset();
     fetching(false);
     dialog.showModal();
     dialog.scrollTop=0;
   }
   dialog.oncancel=e=>{if(preparing)e.preventDefault();};
-  dialog.onclose=()=>{controller?.abort();controller=null;reset();};
-  el('itemUrl').oninput=reset;
+  dialog.onclose=()=>{
+    controller?.abort();controller=null;
+    reset();
+    el('currentThumb').removeAttribute('src');
+    options={};
+  };
+  el('useCurrent').onclick=()=>{
+    const next=options.next;
+    dialog.close();
+    next?.();
+  };
+  el('startOver').onclick=()=>{reset();el('browseItem').focus();};
   function updateSleeve(){
     el('sleeveChoice').hidden=el('itemCategory').value==='bottoms';
   }
   el('itemCategory').onchange=updateSleeve;
-  function show({images,name,cached},upload){
-    const title=name.split(/\s+[|–]\s+/)[0].slice(0,32).trim();
-    el('itemName').value=title;
-    const hint=(name+' '+el('itemUrl').value).toLowerCase();
-    el('itemCategory').value=/dress|kurta|gown|jumpsuit|anarkali/.test(hint)?'one-pieces':
-      /pant|jean|trouser|skirt|legging|shorts\b/.test(hint)?'bottoms':'tops';
-    el('itemShort').checked=/short.sleeve|sleeveless|t.?shirt|polo|tank.top/.test(hint);
-    updateSleeve();
-    el('itemKind').value=upload?'flat-lay':'model';
-    for(const [i,source] of images.entries()){
-      const b=document.createElement('button'),img=new Image();
-      b.type='button';
-      img.src=source;img.alt='Product photo '+(i+1);
+  function pick(i){
+    selected=photos[i].image;
+    const tiles=el('itemPhotos').querySelectorAll('.refPhoto');
+    tiles.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+    el('referenceHelp').textContent=photos.length===1?
+      'Add another view to compare, or continue with this photo.':
+      'We compared sharpness, lighting and color. Choose the clearest front view. Only the selected photo is used for fitting.';
+  }
+  function gallery(){
+    const list=el('itemPhotos');
+    list.replaceChildren();
+    suggested=suggestReference(photos.map(p=>p.metric));
+    el('imageCount').textContent=photos.length+' of 3 images';
+    for(const [i,photo] of photos.entries()){
+      const tile=document.createElement('div'),b=document.createElement('button'),img=new Image();
+      b.type='button';b.className='refPhoto';
+      img.src=photo.image;img.alt='Product photo '+(i+1);
       b.append(img);
-      b.onclick=()=>{
-        selected=source;
-        for(const other of el('itemPhotos').children)other.setAttribute('aria-pressed',String(other===b));
+      b.onclick=()=>pick(i);
+      if(suggested===i && photos.length>1){
+        const label=document.createElement('span');
+        label.textContent='Suggested';b.append(label);
+      }
+      const remove=document.createElement('button');
+      remove.type='button';remove.className='removePhoto';
+      remove.textContent='×';remove.setAttribute('aria-label','Remove product photo '+(i+1));
+      remove.onclick=()=>{
+        photos.splice(i,1);
+        message('');
+        if(photos.length)gallery();else reset();
       };
-      el('itemPhotos').append(b);
-      if(i===0)b.click();
+      tile.append(b,remove);list.append(tile);
     }
-    message(cached?'Using the saved Myntra catalog photo.':'');
-    el('importNote').textContent=mirror?
-      'AWS fits the sample model first. This replaces your previous import for photos and live video.':
-      'Select the item, then generate a try-on with your photo or the sample model.';
+    if(photos.length<3){
+      const more=document.createElement('button');
+      more.type='button';more.className='addView';more.textContent='+ Add view';
+      more.onclick=()=>el('itemFile').click();
+      list.append(more);
+    }
+    pick(suggested);
+  }
+  function show(product,upload){
+    if(product){
+      const {name,cached}=product;
+      if(cached)catalogImage=product.images[0];
+      el('itemName').value=name.split(/\s+[|–]\s+/)[0].slice(0,32).trim();
+      const hint=(name+' '+(upload?'':el('itemUrl').value)).toLowerCase();
+      el('itemCategory').value=/dress|kurta|gown|jumpsuit|anarkali/.test(hint)?'one-pieces':
+        /pant|jean|trouser|skirt|legging|shorts\b/.test(hint)?'bottoms':'tops';
+      el('itemShort').checked=!cached && !/(?:full|long).?sleeve/.test(hint) &&
+        /short.?sleeve|sleeveless|t-?shirt|tank.top/.test(hint);
+      updateSleeve();
+      el('itemKind').value=upload?'flat-lay':'model';
+      el('importNote').textContent=cached?'Using the saved Myntra catalog image.':
+        mirror?'We’ll prepare this garment on the model first.':'Check the photo style before continuing.';
+    }
+    el('getProduct').hidden=true;
+    el('importHeading').textContent='Check the garment';
     preview.hidden=false;
-    el('itemUrl').blur();
+    gallery();
+    dialog.scrollTop=0;
   }
   async function uploadPhoto(file){
     if(!['image/jpeg','image/webp','image/png'].includes(file.type) || file.size>10485760)
@@ -128,14 +244,26 @@ const productUI=(()=>{
       return {name:file.name.replace(/\.[^.]+$/,''),images:[c.toDataURL('image/jpeg',.93)]};
     }finally{bitmap.close();}
   }
-  async function retrieve(file){
-    reset();fetching(true);
+  async function retrieve(files){
+    if(preparing || dialog.getAttribute('aria-busy')==='true')return;
+    if(files && files.length+photos.length>3){
+      message('Choose up to three photos per garment. You can remove a photo to make room.');
+      return;
+    }
+    fetching(true);
     const active=controller=new AbortController();
-    message(file?'Opening photo…':'Looking for product photos…');
+    message(files?'Checking product images…':'Finding product images…');
     try{
       let product;
-      if(file)product=await uploadPhoto(file);
-      else{
+      if(files){
+        product={name:'',images:[]};
+        for(const file of files){
+          if(active.signal.aborted)return;
+          const decoded=await uploadPhoto(file);
+          if(!product.name)product.name=decoded.name;
+          product.images.push(decoded.images[0]);
+        }
+      }else{
         const url=el('itemUrl').value.trim();
         if(!/^https:\/\//i.test(url))throw Error('Use a public link starting with https://');
         const r=await fetch('/api/product',{method:'POST',signal:active.signal,
@@ -144,7 +272,18 @@ const productUI=(()=>{
         if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||'Could not fetch the item. Choose a product photo instead.');
         product=await r.json();
       }
-      if(!active.signal.aborted)show(product,!!file);
+      const extra=[];
+      for(const image of product.images.slice(0,3)){
+        if(active.signal.aborted)return;
+        if([...photos,...extra].some(p=>p.image===image))continue;
+        extra.push({image,metric:await measureGarment(image)});
+      }
+      if(active.signal.aborted)return;
+      if(!extra.length)throw Error('This image is already selected. Choose a different view.');
+      const first=photos.length===0;
+      photos.push(...extra);
+      message(extra.length<product.images.length?'Duplicate images were skipped.':'');
+      show(first?product:null,!!files);
     }catch(e){
       if(!active.signal.aborted)message(e.name==='Error'?e.message:'Could not open the item. Try another link or photo.');
     }finally{if(!active.signal.aborted)fetching(false);}
@@ -152,8 +291,8 @@ const productUI=(()=>{
   el('getProduct').onsubmit=e=>{e.preventDefault();retrieve();};
   el('browseItem').onclick=()=>el('itemFile').click();
   el('itemFile').onchange=e=>{
-    const file=e.target.files[0];e.target.value='';
-    if(file)retrieve(file);
+    const files=Array.from(e.target.files);e.target.value='';
+    if(files.length)retrieve(files);
   };
   el('applyItem').onclick=async()=>{
     if(!selected || preparing)return;
@@ -162,24 +301,33 @@ const productUI=(()=>{
       short:!el('sleeveChoice').hidden && el('itemShort').checked};
     preparing=true;
     fetching(true);
-    preview.inert=true;
     dialog.querySelector('.dismiss').disabled=true;
-    el('applyItem').textContent=mirror?'Fitting on AWS…':'Adding…';
-    message(mirror?'Preparing your look on the sample model…':'');
+    el('applyItem').textContent=mirror?'Preparing garment…':'Adding…';
+    message(mirror?'Preparing your look on the model…':'');
     try{
-      await onUse(product);
+      const saved=catalogImage===selected && product.category==='tops' && product.kind==='model' &&
+        !product.short && product.name==='Roadster black polo';
+      await onUse(product,saved?'roadster':null);
+      const next=options.next;
       dialog.close();
+      next?.();
     }catch(e){
       message(e.name==='Error'?e.message:'Could not prepare this item. Try a different photo.');
       el('importStatus').scrollIntoView({block:'nearest'});
-    }
-    finally{
-      preparing=false;fetching(false);preview.inert=false;
+    }finally{
+      preparing=false;fetching(false);
       dialog.querySelector('.dismiss').disabled=false;
-      el('applyItem').textContent='Use this item';
+      el('applyItem').textContent=actionLabel();
     }
   };
-  function frameCamera(garment,callback){
+  function frameCamera(garment,callback,{mode,upload}={}){
+    const video=mode==='video';
+    el('cameraStep').textContent=mode?(video?'Live video':'Photo')+'  /  2 of 2':'Camera';
+    el('guideHeading').textContent=video?'Set up live video':'Take your photo';
+    el('confirmCamera').textContent=video?'Start live video':'Open camera';
+    el('mediaAlternative').hidden=!upload;
+    el('mediaAlternative').textContent=video?'Choose a video':'Upload my photo';
+    el('mediaAlternative').onclick=()=>{guide.close();upload?.();};
     const top=garment.category==='tops';
     el('recommendedView').textContent=garment.name+' · '+(top?'Waist up works best for tops.':'Show your whole outfit from head to shoes.');
     el('waistView').hidden=!top;
